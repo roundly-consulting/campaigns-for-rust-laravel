@@ -1,6 +1,18 @@
-//! The package's use cases. The manager calls them; call them directly when you need one
-//! without the container.
+//! The package's use cases, one struct each with one `execute`. They take the store they work
+//! on; [`CampaignsManager`](crate::CampaignsManager) resolves the configured one.
 
-mod greet;
+mod cancel_campaign;
+mod change_campaign_status;
+mod finish_campaign;
+mod mark_recipient_failed;
+mod mark_recipient_processed;
+mod prepare_campaign;
+mod start_campaign;
 
-pub use greet::Greet;
+pub use cancel_campaign::CancelCampaign;
+pub(crate) use change_campaign_status::ChangeCampaignStatus;
+pub(crate) use finish_campaign::FinishCampaign;
+pub use mark_recipient_failed::MarkRecipientFailed;
+pub use mark_recipient_processed::MarkRecipientProcessed;
+pub use prepare_campaign::PrepareCampaign;
+pub use start_campaign::StartCampaign;

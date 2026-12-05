@@ -1,39 +1,68 @@
-//! Package Template for Laravel Rust.
+//! Bulk email and notification campaigns for Laravel Rust, the twin of `campaigns-for-laravel`.
+//!
+//! Build a campaign, add recipients (addresses, contacts, contact owners or host models),
+//! prepare it and start it: one queued job per recipient runs in a single job batch, progress is
+//! counted live from the recipients, and the campaign ends Completed (or Failed when nothing got
+//! through) once the batch finished. Every status change fires an event.
 //!
 //! The public API comes in three layers that run the same code:
 //!
-//! - [`package_template()`]: the facade stand-in, resolving the [`PackageTemplateApi`] contract
-//!   from the container (a test can swap in [`PackageTemplateFake`]);
-//! - [`PackageTemplateManager`]: the contract's implementation, for dependency injection;
+//! - [`campaigns()`]: the facade stand-in, resolving the [`CampaignsApi`] contract from the
+//!   container (a test can swap in [`CampaignsFake`]), with the builder and handles on top;
+//! - [`CampaignsManager`]: the contract's implementation, for dependency injection;
 //! - [`actions`]: the use cases themselves.
 //!
-//! Register [`PackageTemplateServiceProvider`] in your application:
-//!
 //! ```ignore
-//! Application::configure().with_providers(|providers| {
-//!     providers.add(package_template_for_rust_laravel::PackageTemplateServiceProvider);
-//! });
+//! let campaign = campaigns()
+//!     .await
+//!     .create("Spring sale", "<p>Everything is 20% off.</p>")
+//!     .from_named("news@shop.test", "Shop")
+//!     .to("ann@example.com")
+//!     .dispatch()
+//!     .await?;
 //! ```
 
-use laravel::container::Inject;
-
 pub mod actions;
+mod batches;
+mod campaign;
+mod commands;
 mod config;
 mod contract;
+mod error;
+pub mod events;
 mod fake;
+mod handle;
+mod jobs;
+mod keys;
 mod manager;
+pub mod models;
+mod notification;
+mod owner;
+mod pending;
 mod provider;
+mod recipient;
+mod registry;
+mod resolver;
+pub mod settings;
+mod status;
+pub mod store;
 
-pub use config::PackageTemplateConfig;
-pub use contract::PackageTemplateApi;
-pub use fake::PackageTemplateFake;
-pub use manager::PackageTemplateManager;
-pub use provider::PackageTemplateServiceProvider;
-
-/// The translation namespace: `package-template::messages.greeting`.
-pub const NAMESPACE: &str = "package-template";
-
-/// The package's API, as registered in the container: the manager, or a fake in tests.
-pub async fn package_template() -> laravel::Result<Inject<dyn PackageTemplateApi>> {
-    laravel::resolve::<dyn PackageTemplateApi>().await
-}
+pub use campaign::{Campaign, CampaignProgress};
+pub use config::{CampaignsConfig, StoreKind};
+pub use contract::CampaignsApi;
+pub use error::{CampaignsError, Result};
+pub use fake::{CampaignsFake, RecipientMatch};
+pub use handle::{CampaignHandle, Campaigns, campaigns};
+pub use jobs::{ProcessesCampaignRecipient, SendCampaignEmail, SendCampaignNotification};
+pub use keys::{RecipientId, recipient_key_type};
+pub use manager::CampaignsManager;
+pub use notification::{CampaignNotification, CampaignRoute};
+pub use owner::CampaignOwner;
+pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
+pub use pending::PendingCampaign;
+pub use provider::CampaignsServiceProvider;
+pub use recipient::CampaignRecipient;
+pub use registry::CampaignsRegistry;
+pub use settings::CampaignSettings;
+pub use status::CampaignStatus;
+pub use store::{CampaignStore, DatabaseCampaignStore, InMemoryCampaignStore, RecipientCounts};

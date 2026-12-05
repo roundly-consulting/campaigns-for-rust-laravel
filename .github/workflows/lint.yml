@@ -5,7 +5,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  FEATURES: ""
+  FEATURES: "sqlite"
 
 jobs:
   lint:
@@ -47,6 +47,12 @@ jobs:
       - name: Clippy
         working-directory: ${{ github.event.repository.name }}
         run: cargo clippy --workspace --all-targets --features "$FEATURES" -- -D warnings
+
+      - name: Key-type builds
+        working-directory: ${{ github.event.repository.name }}
+        run: |
+          cargo clippy --lib --features "$FEATURES,uuid-keys" -- -D warnings
+          cargo clippy --lib --features "$FEATURES,ulid-keys" -- -D warnings
 
       - name: Docs
         working-directory: ${{ github.event.repository.name }}

@@ -1,62 +1,37 @@
 //! The README's usage example, run as written.
 
-use std::sync::Arc;
+mod common;
 
+use campaigns_for_rust_laravel::{CampaignStatus, campaigns};
+use laravel::mail::{self, Message};
 use laravel::testing::prelude::*;
-use package_template_for_rust_laravel::{
-    PackageTemplateApi, PackageTemplateFake, PackageTemplateServiceProvider, package_template,
-};
-use package_toolkit_for_rust_laravel::locale;
 
-fn create() -> Application {
-    testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider).create()
-}
-
-fn create_repeating() -> Application {
-    testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider)
-        .with_envs([("PACKAGE_TEMPLATE_REPEAT", "2")])
-        .create()
-}
-
-#[laravel::test(app = create)]
+#[laravel::test(app = common::create_database)]
 async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    assert_eq!(package_template().await?.greet("Ada").await?, "Hello, Ada!");
+    let mail = mail::fake();
+    let ann = common::user("Ann").await;
+    contacts_for_rust_laravel::HasContacts::add_email(&ann, "ann@example.com", None, true).await?;
 
-    locale::set("sk");
-    assert_eq!(package_template().await?.greet("Ada").await?, "Ahoj, Ada!");
+    // README: Usage
+    let campaign = campaigns()
+        .await
+        .create("Spring sale", "<p>Everything is 20% off this week.</p>")
+        .from_named("news@shop.test", "Shop")
+        .to("bob@example.com")
+        .to_owner(&ann)
+        .await?
+        .dispatch()
+        .await?;
+
+    let progress = campaigns().await.campaign(&campaign.uuid).await?.progress().await?;
+    // progress.status == Completed, progress.sent == 2, progress.percentage() == 100.0
+    // README: end
+
+    assert_eq!(progress.status, CampaignStatus::Completed);
+    assert_eq!(progress.sent, 2);
+    assert!((progress.percentage() - 100.0).abs() < f64::EPSILON);
+    mail.assert_sent_times::<Message>(2);
+    mail.assert_sent_where::<Message>(|sent| sent.has_to("ann@example.com") && sent.subject() == "Spring sale");
     Ok(())
-}
-
-#[laravel::test(app = create_repeating)]
-async fn the_greeting_repeats_as_configured(app: Application) -> laravel::Result<()> {
-    let _ = &app;
-    assert_eq!(package_template().await?.greet("Ada").await?, "Hello, Ada! Hello, Ada!");
-    Ok(())
-}
-
-#[laravel::test(app = create)]
-async fn the_fake_records_calls(app: Application) -> laravel::Result<()> {
-    let fake = Arc::new(PackageTemplateFake::default());
-    app.swap_as(fake.clone() as Arc<dyn PackageTemplateApi>);
-    fake.assert_nothing_greeted();
-
-    assert_eq!(package_template().await?.greet("Ada").await?, "greeted Ada");
-    fake.assert_greeted("Ada");
-    assert_eq!(fake.greeted(), vec!["Ada".to_owned()]);
-    Ok(())
-}
-
-#[test]
-#[should_panic(expected = "wasn't greeted")]
-fn the_fake_fails_on_a_missing_call() {
-    PackageTemplateFake::default().assert_greeted("Ada");
-}
-
-#[test]
-#[should_panic(expected = "PACKAGE_TEMPLATE_REPEAT")]
-fn an_out_of_range_setting_stops_the_app() {
-    let _ = testing_for_rust_laravel::app::configure(env!("CARGO_MANIFEST_DIR"), PackageTemplateServiceProvider)
-        .with_envs([("PACKAGE_TEMPLATE_REPEAT", "9")])
-        .create();
 }
