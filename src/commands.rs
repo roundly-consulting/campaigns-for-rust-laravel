@@ -69,7 +69,7 @@ pub async fn list(
     console: &mut Console,
 ) -> laravel::Result<u8> {
     let rows: Vec<[String; 7]> = campaigns()
-        .await
+        .await?
         .all(php_int(&offset), php_int(&limit))
         .await?
         .iter()
@@ -86,7 +86,7 @@ pub async fn cancel(
     uuid: String,
     console: &mut Console,
 ) -> laravel::Result<u8> {
-    let campaign = match campaigns().await.cancel(&uuid).await {
+    let campaign = match campaigns().await?.cancel(&uuid).await {
         Ok(campaign) => campaign,
         Err(error @ CampaignsError::CampaignNotFound { .. }) => {
             console.error(error.to_string());

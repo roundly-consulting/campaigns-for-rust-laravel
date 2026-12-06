@@ -24,8 +24,10 @@ impl MarkRecipientProcessed {
     /// # Errors
     ///
     /// [`CampaignsError::RecipientNotFound`] for a recipient of another campaign; store and
-    /// listener failures.
+    /// listener failures; [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication)
+    /// outside an application.
     pub async fn execute(&self, campaign: &Campaign, mut recipient: CampaignRecipient) -> Result<CampaignRecipient> {
+        package_toolkit_for_rust_laravel::app::ensure_running("MarkRecipientProcessed::execute()")?;
         if !recipient.belongs_to(&campaign.uuid) {
             return Err(CampaignsError::RecipientNotFound {
                 campaign: campaign.uuid.clone(),

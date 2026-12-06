@@ -1,12 +1,13 @@
 //! The `campaign_recipients` row.
 
 use laravel::db::{Builder, Condition, col};
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, IntoCreate, create, factory, model, update};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 use package_toolkit_for_rust_laravel::reference::ModelRef;
 use serde_json::Value;
 
+use crate::events::{RecipientRestored, RecipientTrashed};
 use crate::keys::{self, RecipientId};
 use crate::models::CampaignRecord;
 
@@ -71,16 +72,72 @@ impl CampaignRecipientRecord {
         }
     }
 
-    /// Its campaign (the PHP `campaign` relation), trashed or not.
+    /// Trashed recipients only (PHP's `onlyTrashed()`).
+    pub fn only_trashed() -> Builder<Self> {
+        Self::query().filter(col("campaign_recipients.deleted_at").is_not_null())
+    }
+
+    /// Its live campaign (the PHP `campaign` relation, which the `SoftDeletes` scope filters):
+    /// `None` once the campaign was trashed.
     ///
     /// # Errors
     ///
     /// When the query fails.
     pub async fn campaign(&self) -> laravel::Result<Option<CampaignRecord>> {
+        CampaignRecord::not_trashed()
+            .filter(CampaignRecord::uuid.eq(self.campaign_uuid))
+            .first()
+            .await
+    }
+
+    /// Its campaign, trashed or not (PHP's `campaign()->withTrashed()`).
+    ///
+    /// # Errors
+    ///
+    /// When the query fails.
+    pub async fn campaign_with_trashed(&self) -> laravel::Result<Option<CampaignRecord>> {
         CampaignRecord::query()
             .filter(CampaignRecord::uuid.eq(self.campaign_uuid))
             .first()
             .await
+    }
+
+    /// Trashes it (PHP's soft `delete()`): the row stays, every store read skips it, and
+    /// [`RecipientTrashed`] fires. Like PHP's soft delete, it fires no `Updated` event.
+    ///
+    /// # Errors
+    ///
+    /// A database or listener failure.
+    pub async fn trash(&mut self) -> laravel::Result<()> {
+        update!(self {
+            deleted_at: Some(crate::campaign::now())
+        })
+        .quietly()
+        .await?;
+        RecipientTrashed { record: self.clone() }.dispatch().await
+    }
+
+    /// Restores a trashed recipient (PHP's `restore()`) and fires [`RecipientRestored`].
+    ///
+    /// # Errors
+    ///
+    /// A database or listener failure.
+    pub async fn restore(&mut self) -> laravel::Result<()> {
+        update!(self {
+            deleted_at: None::<Timestamp>
+        })
+        .await?;
+        RecipientRestored { record: self.clone() }.dispatch().await
+    }
+
+    /// Deletes the row for good (PHP's `forceDelete()`).
+    ///
+    /// # Errors
+    ///
+    /// A database failure.
+    pub async fn force_delete(self) -> laravel::Result<()> {
+        Self::query().filter(Self::id.eq(self.id)).delete().await?;
+        Ok(())
     }
 }
 

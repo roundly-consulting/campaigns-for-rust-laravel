@@ -117,7 +117,7 @@ pub(crate) fn register(registry: &OptionRegistry) {
     );
 }
 
-/// The effective send defaults: the stored option, else the config (`campaigns().settings()`).
+/// The effective send defaults: the stored option, else the config (`campaigns().await?.settings()`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct CampaignSettings;
 

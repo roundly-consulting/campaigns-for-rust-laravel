@@ -50,6 +50,10 @@ fn base(provider: CampaignsServiceProvider) -> ApplicationBuilder {
             ),
         ])
         .with_env("BCRYPT_ROUNDS", "4")
+        .with_env(
+            "CAMPAIGNS_RECIPIENT_KEY_TYPE",
+            campaigns_for_rust_laravel::recipient_key_type(),
+        )
         .with_env("QUEUE_CONNECTION", "sync")
         .with_migrations(fixture_migrations())
 }

@@ -1,5 +1,7 @@
 //! The PHP twin's contract fixtures: schema, payloads, percentages, messages and console output.
 
+#![cfg_attr(any(feature = "uuid-keys", feature = "ulid-keys"), allow(unused_imports))]
+
 mod common;
 
 use campaigns_for_rust_laravel::{
@@ -17,6 +19,7 @@ fn at(text: &str) -> laravel::time::Timestamp {
     text.parse().unwrap_or_else(|error| panic!("{text}: {error}"))
 }
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // the golden is the bigint schema
 #[laravel::test(app = common::create)]
 async fn the_schema_matches_the_php_twin(app: Application) -> laravel::Result<()> {
     let _ = &app;
@@ -199,7 +202,17 @@ fn messages_match_the_php_twin() {
         ),
     ];
     for (key, error) in cases {
-        assert_eq!(error.to_string(), messages[key].as_str().unwrap_or_default(), "{key}");
+        let message = error.to_string();
+        let php = messages[key].as_str().unwrap_or_default();
+        // A message naming a PHP config key adds the Rust equivalent after PHP's text.
+        if key == "recipient_has_no_address" {
+            assert!(
+                message.starts_with(php) && message.ends_with("recipient_job::<J>()."),
+                "{message}"
+            );
+        } else {
+            assert_eq!(message, php, "{key}");
+        }
     }
 
     let half = CampaignRecipient::new(

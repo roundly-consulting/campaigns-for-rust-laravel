@@ -34,6 +34,26 @@ impl ChangeCampaignStatus {
         status: CampaignStatus,
         from: Option<CampaignStatus>,
     ) -> Result<Campaign> {
+        let (target, moved) = self.transition(campaign, status, from).await?;
+        if moved {
+            announce(&target, status).await?;
+        }
+        Ok(target)
+    }
+
+    /// The write alone: the campaign as it stands afterwards, and whether THIS call moved it
+    /// (`false` when it already was in `status`, had ended, or another process moved it first
+    /// and `from` is `None`). The event is [`announce`]'s.
+    ///
+    /// # Errors
+    ///
+    /// As [`execute`](Self::execute), without the listener failures.
+    pub(crate) async fn transition(
+        &self,
+        campaign: &Campaign,
+        status: CampaignStatus,
+        from: Option<CampaignStatus>,
+    ) -> Result<(Campaign, bool)> {
         let stored = self.store.find(&campaign.uuid).await?;
         let is_stored = stored.is_some();
         let mut target = stored.unwrap_or_else(|| campaign.clone());
@@ -47,10 +67,10 @@ impl ChangeCampaignStatus {
             return Err(cannot_move(&target, status, from));
         }
         if current == status || current.is_terminal() {
-            return Ok(target);
+            return Ok((target, false));
         }
         target.progress.status = status;
-        let now = laravel::now().timestamp();
+        let now = crate::campaign::now();
         if status == CampaignStatus::Processing && target.started_at.is_none() {
             target.started_at = Some(now);
         }
@@ -63,19 +83,24 @@ impl ChangeCampaignStatus {
             if let Some(from) = from {
                 return Err(cannot_move(&winner, status, from));
             }
-            return Ok(winner);
+            return Ok((winner, false));
         }
-        let campaign = target.clone();
-        match status {
-            CampaignStatus::Pending => CampaignPrepared { campaign }.dispatch().await?,
-            CampaignStatus::Processing => CampaignStarted { campaign }.dispatch().await?,
-            CampaignStatus::Completed => CampaignCompleted { campaign }.dispatch().await?,
-            CampaignStatus::Failed => CampaignFailed { campaign }.dispatch().await?,
-            CampaignStatus::Canceled => CampaignCancelled { campaign }.dispatch().await?,
-            CampaignStatus::Created => {}
-        }
-        Ok(target)
+        Ok((target, true))
     }
+}
+
+/// Fires the event of the status `campaign` just moved to.
+pub(crate) async fn announce(campaign: &Campaign, status: CampaignStatus) -> Result<()> {
+    let campaign = campaign.clone();
+    match status {
+        CampaignStatus::Pending => CampaignPrepared { campaign }.dispatch().await?,
+        CampaignStatus::Processing => CampaignStarted { campaign }.dispatch().await?,
+        CampaignStatus::Completed => CampaignCompleted { campaign }.dispatch().await?,
+        CampaignStatus::Failed => CampaignFailed { campaign }.dispatch().await?,
+        CampaignStatus::Canceled => CampaignCancelled { campaign }.dispatch().await?,
+        CampaignStatus::Created => {}
+    }
+    Ok(())
 }
 
 fn cannot_move(campaign: &Campaign, to: CampaignStatus, from: CampaignStatus) -> CampaignsError {

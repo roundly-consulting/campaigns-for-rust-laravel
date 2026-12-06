@@ -30,7 +30,7 @@ where
     M: CampaignOwner,
     M::Key: Into<RefKey> + std::str::FromStr,
 {
-    let Ok(key) = key.to_string().parse::<M::Key>() else {
+    let Some(Ok(key)) = crate::keys::host_key_text(&key).map(|text| text.parse::<M::Key>()) else {
         return Ok(None);
     };
     Ok(database::query::<M>()

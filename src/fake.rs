@@ -331,6 +331,7 @@ impl CampaignsFake {
 impl CampaignsApi for CampaignsFake {
     async fn prepare(&self, campaign: &Campaign, recipients: Vec<CampaignRecipient>) -> Result<Campaign> {
         let mut campaign = campaign.clone();
+        campaign.uuid = crate::campaign::normalise_uuid(campaign.uuid);
         campaign.progress = CampaignProgress::with_status(CampaignStatus::Pending);
         campaign.started_at = None;
         campaign.ended_at = None;
@@ -354,7 +355,7 @@ impl CampaignsApi for CampaignsFake {
         }
         self.records().started.push(campaign.uuid.clone());
         campaign.progress.status = CampaignStatus::Processing;
-        campaign.started_at = Some(laravel::now().timestamp());
+        campaign.started_at = Some(crate::campaign::now());
         self.memory.save(&campaign).await?;
         Ok(campaign)
     }
@@ -364,7 +365,7 @@ impl CampaignsApi for CampaignsFake {
         self.records().cancelled.push(campaign.uuid.clone());
         if !campaign.progress.status.is_terminal() {
             campaign.progress.status = CampaignStatus::Canceled;
-            campaign.ended_at = Some(laravel::now().timestamp());
+            campaign.ended_at = Some(crate::campaign::now());
             self.memory.save(&campaign).await?;
         }
         Ok(campaign)
@@ -428,7 +429,7 @@ impl CampaignsApi for CampaignsFake {
         Self::guard(campaign, &recipient)?;
         recipient.has_been_processed = false;
         recipient.error_occured = true;
-        recipient.error_message = Some(error.to_owned());
+        recipient.error_message = Some(crate::actions::stored_reason(error).to_owned());
         self.memory
             .save_recipients(&campaign.uuid, std::slice::from_ref(&recipient))
             .await?;

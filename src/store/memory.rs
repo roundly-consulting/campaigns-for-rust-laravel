@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use package_toolkit_for_rust_laravel::async_trait;
 
 use super::{CampaignStore, RecipientCounts};
-use crate::campaign::Campaign;
+use crate::campaign::{Campaign, normalise_uuid};
 use crate::error::Result;
 use crate::recipient::CampaignRecipient;
 use crate::status::CampaignStatus;
@@ -21,8 +21,18 @@ pub struct InMemoryCampaignStore {
 
 #[derive(Debug, Default)]
 struct State {
+    /// Campaigns in insertion order, with an index by uuid: every lookup is constant time, as in
+    /// PHP's keyed arrays.
     campaigns: Vec<Campaign>,
-    recipients: HashMap<String, Vec<CampaignRecipient>>,
+    index: HashMap<String, usize>,
+    recipients: HashMap<String, Recipients>,
+}
+
+/// One campaign's recipients in the order they were added, indexed by uuid.
+#[derive(Debug, Default)]
+struct Recipients {
+    list: Vec<CampaignRecipient>,
+    index: HashMap<String, usize>,
 }
 
 impl InMemoryCampaignStore {
@@ -32,11 +42,42 @@ impl InMemoryCampaignStore {
     }
 }
 
+/// The key a uuid is kept under: UUIDs in lower case, as the database store keeps them.
+fn key(uuid: &str) -> String {
+    normalise_uuid(uuid.to_owned())
+}
+
 impl State {
+    fn find(&self, uuid: &str) -> Option<&Campaign> {
+        self.index
+            .get(&key(uuid))
+            .and_then(|position| self.campaigns.get(*position))
+    }
+
     fn put(&mut self, campaign: &Campaign) {
-        match self.campaigns.iter_mut().find(|stored| stored.uuid == campaign.uuid) {
-            Some(stored) => *stored = campaign.clone(),
-            None => self.campaigns.push(campaign.clone()),
+        let mut campaign = campaign.clone();
+        campaign.uuid = key(&campaign.uuid);
+        if let Some(position) = self.index.get(&campaign.uuid) {
+            if let Some(stored) = self.campaigns.get_mut(*position) {
+                *stored = campaign;
+            }
+        } else {
+            self.index.insert(campaign.uuid.clone(), self.campaigns.len());
+            self.campaigns.push(campaign);
+        }
+    }
+
+    fn remove(&mut self, uuid: &str) {
+        let uuid = key(uuid);
+        self.recipients.remove(&uuid);
+        if self.index.remove(&uuid).is_some() {
+            self.campaigns.retain(|campaign| campaign.uuid != uuid);
+            self.index = self
+                .campaigns
+                .iter()
+                .enumerate()
+                .map(|(position, campaign)| (campaign.uuid.clone(), position))
+                .collect();
         }
     }
 }
@@ -44,13 +85,7 @@ impl State {
 #[async_trait]
 impl CampaignStore for InMemoryCampaignStore {
     async fn find(&self, campaign_uuid: &str) -> Result<Option<Campaign>> {
-        Ok(self.with(|state| {
-            state
-                .campaigns
-                .iter()
-                .find(|campaign| campaign.uuid == campaign_uuid)
-                .cloned()
-        }))
+        Ok(self.with(|state| state.find(campaign_uuid).cloned()))
     }
 
     async fn all(&self, offset: usize, limit: usize) -> Result<Vec<Campaign>> {
@@ -59,7 +94,7 @@ impl CampaignStore for InMemoryCampaignStore {
 
     async fn insert(&self, campaign: &Campaign) -> Result<bool> {
         Ok(self.with(|state| {
-            if state.campaigns.iter().any(|stored| stored.uuid == campaign.uuid) {
+            if state.find(&campaign.uuid).is_some() {
                 return false;
             }
             state.put(campaign);
@@ -74,12 +109,7 @@ impl CampaignStore for InMemoryCampaignStore {
 
     async fn save_if_status(&self, campaign: &Campaign, expected: CampaignStatus) -> Result<bool> {
         Ok(self.with(|state| {
-            let current = state
-                .campaigns
-                .iter()
-                .find(|stored| stored.uuid == campaign.uuid)
-                .map(|stored| stored.progress.status);
-            if current != Some(expected) {
+            if state.find(&campaign.uuid).map(|stored| stored.progress.status) != Some(expected) {
                 return false;
             }
             state.put(campaign);
@@ -88,14 +118,20 @@ impl CampaignStore for InMemoryCampaignStore {
     }
 
     async fn save_recipients(&self, campaign_uuid: &str, recipients: &[CampaignRecipient]) -> Result<()> {
+        let campaign_uuid = key(campaign_uuid);
         self.with(|state| {
-            let list = state.recipients.entry(campaign_uuid.to_owned()).or_default();
+            let stored = state.recipients.entry(campaign_uuid.clone()).or_default();
             for recipient in recipients {
-                let mut stored = recipient.clone();
-                stored.campaign_uuid = Some(campaign_uuid.to_owned());
-                match list.iter_mut().find(|existing| existing.uuid == recipient.uuid) {
-                    Some(existing) => *existing = stored,
-                    None => list.push(stored),
+                let mut recipient = recipient.clone();
+                recipient.uuid = key(&recipient.uuid);
+                recipient.campaign_uuid = Some(campaign_uuid.clone());
+                if let Some(position) = stored.index.get(&recipient.uuid) {
+                    if let Some(existing) = stored.list.get_mut(*position) {
+                        *existing = recipient;
+                    }
+                } else {
+                    stored.index.insert(recipient.uuid.clone(), stored.list.len());
+                    stored.list.push(recipient);
                 }
             }
         });
@@ -109,8 +145,10 @@ impl CampaignStore for InMemoryCampaignStore {
         limit: Option<usize>,
     ) -> Result<Vec<CampaignRecipient>> {
         Ok(self.with(|state| {
-            state.recipients.get(campaign_uuid).map_or_default(|list| {
-                list.iter()
+            state.recipients.get(&key(campaign_uuid)).map_or_default(|stored| {
+                stored
+                    .list
+                    .iter()
                     .skip(offset)
                     .take(limit.unwrap_or(usize::MAX))
                     .cloned()
@@ -121,22 +159,32 @@ impl CampaignStore for InMemoryCampaignStore {
 
     async fn find_recipient(&self, campaign_uuid: &str, recipient_uuid: &str) -> Result<Option<CampaignRecipient>> {
         Ok(self.with(|state| {
-            state
-                .recipients
-                .get(campaign_uuid)
-                .and_then(|list| list.iter().find(|recipient| recipient.uuid == recipient_uuid))
-                .cloned()
+            state.recipients.get(&key(campaign_uuid)).and_then(|stored| {
+                stored
+                    .index
+                    .get(&key(recipient_uuid))
+                    .and_then(|position| stored.list.get(*position))
+                    .cloned()
+            })
         }))
     }
 
     async fn count_recipients(&self, campaign_uuid: &str) -> Result<RecipientCounts> {
         Ok(self.with(|state| {
-            let list = state.recipients.get(campaign_uuid).map_or(&[][..], Vec::as_slice);
+            let list = state
+                .recipients
+                .get(&key(campaign_uuid))
+                .map_or(&[][..], |stored| stored.list.as_slice());
             RecipientCounts {
                 total: list.len() as u64,
                 processed: list.iter().filter(|recipient| recipient.has_been_processed).count() as u64,
                 failed: list.iter().filter(|recipient| recipient.error_occured).count() as u64,
             }
         }))
+    }
+
+    async fn discard(&self, campaign_uuid: &str) -> Result<()> {
+        self.with(|state| state.remove(campaign_uuid));
+        Ok(())
     }
 }

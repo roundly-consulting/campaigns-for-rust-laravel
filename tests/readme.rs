@@ -15,7 +15,7 @@ async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
 
     // README: Usage
     let campaign = campaigns()
-        .await
+        .await?
         .create("Spring sale", "<p>Everything is 20% off this week.</p>")
         .from_named("news@shop.test", "Shop")
         .to("bob@example.com")
@@ -24,7 +24,7 @@ async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
         .dispatch()
         .await?;
 
-    let progress = campaigns().await.campaign(&campaign.uuid).await?.progress().await?;
+    let progress = campaigns().await?.campaign(&campaign.uuid).await?.progress().await?;
     // progress.status == Completed, progress.sent == 2, progress.percentage() == 100.0
     // README: end
 

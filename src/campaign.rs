@@ -40,7 +40,7 @@ impl Campaign {
         from_address: impl Into<String>,
     ) -> Self {
         Self {
-            uuid: uuid.into(),
+            uuid: normalise_uuid(uuid.into()),
             subject: subject.into(),
             content: content.into(),
             from_name: from_name.into(),
@@ -139,6 +139,30 @@ impl CampaignProgress {
             "remaining": self.remaining(),
             "percentage": self.percentage(),
         })
+    }
+}
+
+/// A UUID-shaped value (`8-4-4-4-12` hex) in lower case, as every store keeps it; anything
+/// else as it is.
+pub(crate) fn normalise_uuid(value: String) -> String {
+    if crate::store::uuid_of(&value).is_some() && value.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        value.to_ascii_lowercase()
+    } else {
+        value
+    }
+}
+
+/// Whether two campaign or recipient uuids name the same one (UUIDs compare case-insensitively).
+pub(crate) fn same_uuid(left: &str, right: &str) -> bool {
+    left == right || (crate::store::uuid_of(left).is_some() && left.eq_ignore_ascii_case(right))
+}
+
+/// The application's clock, or the system clock outside an application.
+pub(crate) fn now() -> Timestamp {
+    if laravel::context::Context::current().is_some() {
+        laravel::now().timestamp()
+    } else {
+        Timestamp::now()
     }
 }
 

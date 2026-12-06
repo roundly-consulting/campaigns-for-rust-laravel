@@ -116,10 +116,16 @@ impl CampaignStore for DatabaseCampaignStore {
 
     async fn insert(&self, campaign: &Campaign) -> Result<bool> {
         let uuid = require_uuid(&campaign.uuid)?;
+        // Recipient rows left under the uuid (a campaign row removed with a plain `DELETE`) keep it
+        // taken too: a new campaign under it would send to them as well.
         if CampaignRecord::query()
             .filter(CampaignRecord::uuid.eq(uuid))
             .exists()
             .await?
+            || CampaignRecipientRecord::query()
+                .filter(CampaignRecipientRecord::campaign_uuid.eq(uuid))
+                .exists()
+                .await?
         {
             return Ok(false);
         }
@@ -265,6 +271,21 @@ impl CampaignStore for DatabaseCampaignStore {
             .first()
             .await?
             .map(to_recipient))
+    }
+
+    async fn discard(&self, campaign_uuid: &str) -> Result<()> {
+        let Some(campaign) = uuid_of(campaign_uuid) else {
+            return Ok(());
+        };
+        CampaignRecipientRecord::query()
+            .filter(CampaignRecipientRecord::campaign_uuid.eq(campaign))
+            .delete()
+            .await?;
+        CampaignRecord::query()
+            .filter(CampaignRecord::uuid.eq(campaign))
+            .delete()
+            .await?;
+        Ok(())
     }
 
     async fn count_recipients(&self, campaign_uuid: &str) -> Result<RecipientCounts> {

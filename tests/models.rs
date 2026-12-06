@@ -1,5 +1,7 @@
 //! The records, their factories and relations, and the small value types.
 
+#![cfg_attr(any(feature = "uuid-keys", feature = "ulid-keys"), allow(unused_imports))]
+
 mod common;
 
 use std::sync::Arc;
@@ -12,6 +14,7 @@ use campaigns_for_rust_laravel::{
 use laravel::mail;
 use laravel::testing::prelude::*;
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create_database)]
 async fn records_relate_and_trash(app: Application) -> laravel::Result<()> {
     let _ = &app;
@@ -48,7 +51,14 @@ async fn records_relate_and_trash(app: Application) -> laravel::Result<()> {
     assert!(gone.trashed());
     assert_eq!(CampaignRecord::not_trashed().count().await?, 0);
     assert_eq!(CampaignRecord::only_trashed().count().await?, 1);
-    assert!(modelled.campaign().await?.is_some_and(|found| found.trashed()));
+    // The PHP relation applies the campaign's SoftDeletes scope.
+    assert!(modelled.campaign().await?.is_none());
+    assert!(
+        modelled
+            .campaign_with_trashed()
+            .await?
+            .is_some_and(|found| found.trashed())
+    );
     Ok(())
 }
 
@@ -56,7 +66,7 @@ async fn records_relate_and_trash(app: Application) -> laravel::Result<()> {
 async fn handles_start_and_cancel(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let _mail = mail::fake();
-    let api = campaigns().await;
+    let api = campaigns().await?;
     assert!(format!("{api:?}").contains("Campaigns"));
     let first = api.create("One", "Body").to("a@example.com").prepare().await?;
     let handle = api.of(&first);
@@ -130,7 +140,7 @@ async fn a_registered_store_is_shared_by_every_context(app: Application) -> lara
     let _ = &app;
     let _mail = mail::fake();
     let campaign = campaigns()
-        .await
+        .await?
         .create("Hi", "Body")
         .to("a@example.com")
         .dispatch()
@@ -223,7 +233,7 @@ fn racing() -> Application {
 async fn a_transition_another_process_won_is_dropped(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let events = laravel::event::fake();
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let first = api.create("One", "Body").to("a@example.com").prepare().await?;
     assert!(matches!(
         api.start(&first.uuid).await,

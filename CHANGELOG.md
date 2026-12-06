@@ -20,3 +20,22 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
   `ProcessesCampaignRecipient` job.
 - Send defaults as options, `CAMPAIGNS_*` settings read as strictly as the PHP twin's, events for
   every transition and delivery, and the `campaigns:list` / `campaigns:cancel` commands.
+- Soft deletes on both models (`trash()`, `restore()`, `force_delete()`) with their events, and
+  `CampaignRecipientRecord::campaign_with_trashed()`.
+- `async_trait` and the enums `Helpers` trait re-exported at the crate root.
+
+### Fixed
+
+- A cancel during `start()` wins: nothing is queued, or the batch already out is cancelled; a cancel
+  moves the status before it cancels the batch and retries when a start beat it.
+- A failed `start()` (listener, recipients read, batch dispatch) moves the campaign back to Pending;
+  a failed `prepare()` leaves nothing behind.
+- The in-memory store saves recipients in linear time.
+- Delivery jobs skip a recipient already processed and a campaign the store holds Canceled; an
+  unknown channel, a notification with no message on the channel and a Slack URL outside
+  `https://hooks.slack.com/` are recorded as failures, never as sent.
+- `campaigns()`, the manager and the actions return `NoApplication` outside an application instead
+  of panicking.
+- Keys are read canonically (`"05"` is no integer key, ULIDs stored in lower case, UUIDs compared
+  case-insensitively); a trashed contact is no recipient; long failure reasons are cut to fit the
+  column; a Processing campaign whose batch already finished ends on the next read.

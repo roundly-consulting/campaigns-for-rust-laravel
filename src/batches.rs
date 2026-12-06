@@ -8,7 +8,13 @@ use crate::store::CampaignStore;
 
 /// The campaign's batch; `None` before it started sending or once the batch was pruned.
 pub(crate) async fn find(campaign: &Campaign) -> Result<Option<Batch>> {
-    let Some(id) = campaign.batch.as_deref().and_then(|id| id.parse::<BatchId>().ok()) else {
+    // Batches live in the application's queue tables: outside one there is none to read.
+    let Some(id) = campaign
+        .batch
+        .as_deref()
+        .and_then(|id| id.parse::<BatchId>().ok())
+        .filter(|_| package_toolkit_for_rust_laravel::app::is_running())
+    else {
         return Ok(None);
     };
     Ok(queue::find_batch(id).await?)

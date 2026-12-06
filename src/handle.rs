@@ -8,12 +8,12 @@ use laravel::queue::Batch;
 use crate::campaign::{Campaign, CampaignProgress};
 use crate::contract::CampaignsApi;
 use crate::error::{CampaignsError, Result};
-use crate::manager::CampaignsManager;
 use crate::pending::PendingCampaign;
 use crate::recipient::CampaignRecipient;
 
 /// The application's API (the manager, or a fake swapped in) with the builder and handles on
-/// top. Get it with [`campaigns()`].
+/// top. Get it with [`campaigns()`], or wrap an API yourself with [`Campaigns::new`] (the
+/// [`CampaignsManager`](crate::CampaignsManager), or a fake).
 #[derive(Clone)]
 pub struct Campaigns {
     api: Arc<dyn CampaignsApi>,
@@ -26,16 +26,15 @@ impl std::fmt::Debug for Campaigns {
 }
 
 /// The application's campaigns API: the bound `CampaignsApi` (a fake when a test swapped one
-/// in), the plain manager outside an application.
-pub async fn campaigns() -> Campaigns {
-    let api: Arc<dyn CampaignsApi> = if laravel::context::Context::current().is_some()
-        && let Ok(api) = laravel::resolve::<dyn CampaignsApi>().await
-    {
-        api.into()
-    } else {
-        Arc::new(CampaignsManager)
-    };
-    Campaigns { api }
+/// in), with the builder and handles on top.
+///
+/// # Errors
+///
+/// [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication) outside a running
+/// application, or when `CampaignsServiceProvider` wasn't registered.
+pub async fn campaigns() -> Result<Campaigns> {
+    let api = package_toolkit_for_rust_laravel::app::resolve::<dyn CampaignsApi>().await?;
+    Ok(Campaigns { api: api.into() })
 }
 
 impl Deref for Campaigns {

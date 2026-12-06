@@ -130,7 +130,9 @@ impl CampaignRecipient {
 
     /// Whether it belongs to the campaign `campaign_uuid`.
     pub fn belongs_to(&self, campaign_uuid: &str) -> bool {
-        self.campaign_uuid.as_deref() == Some(campaign_uuid)
+        self.campaign_uuid
+            .as_deref()
+            .is_some_and(|own| crate::campaign::same_uuid(own, campaign_uuid))
     }
 
     /// Whether it stands for a model.
@@ -148,8 +150,8 @@ impl CampaignRecipient {
         self.recipient.as_ref().map(|reference| &reference.id)
     }
 
-    /// Whether it stands for `model`. Keys compare as text, so `"05"`, `"5"` and `5` read as the
-    /// same integer key.
+    /// Whether it stands for `model`. Keys compare as this build's key type, so `"5"` and `5`
+    /// are the same integer key (`"05"` is no integer key).
     pub fn is_for<M>(&self, model: &M) -> bool
     where
         M: Model,
@@ -187,7 +189,13 @@ impl CampaignRecipient {
         if reference.kind != M::META.morph {
             return Ok(None);
         }
-        let text = keys::parse(&reference.id).map_or_else(|| reference.id.to_string(), |key| key.to_string());
+        let text = match keys::parse(&reference.id) {
+            Some(key) => keys::render(&key),
+            None => match keys::host_key_text(&reference.id) {
+                Some(text) => text,
+                None => return Ok(None),
+            },
+        };
         let Ok(key) = text.parse::<M::Key>() else {
             return Ok(None);
         };
@@ -201,7 +209,11 @@ impl CampaignRecipient {
     /// uuid, clean delivery state, model and meta kept), so adding it never moves the original.
     #[must_use]
     pub fn for_campaign(&self, campaign_uuid: &str) -> Self {
-        if self.campaign_uuid.as_deref().is_some_and(|own| own != campaign_uuid) {
+        if self
+            .campaign_uuid
+            .as_deref()
+            .is_some_and(|own| !crate::campaign::same_uuid(own, campaign_uuid))
+        {
             let mut fresh = Self::unchecked(
                 laravel::str::uuid().to_string(),
                 self.name.clone(),

@@ -46,7 +46,7 @@ impl ProcessesCampaignRecipient for Deliver {
 #[job(name = "tests.deliver")]
 impl Deliver {
     async fn handle(self) -> laravel::Result<()> {
-        let handle = campaigns().await.of(&self.campaign);
+        let handle = campaigns().await?.of(&self.campaign);
         if self.recipient.reachable_at.as_deref() == Some("bounce@example.com") {
             handle.mark_failed(self.recipient, "Bounced").await?;
         } else {
@@ -85,7 +85,7 @@ async fn the_notification_job_routes_the_registered_notification(app: Applicatio
     let _ = &app;
     let notifications = notification::fake();
     let campaign = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .to_recipient(CampaignRecipient::address("Ann", "+421900000001"))
         .dispatch()
@@ -102,13 +102,13 @@ async fn the_notification_job_routes_the_registered_notification(app: Applicatio
 async fn the_notification_job_fails_each_recipient_without_a_notification(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let campaign = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .to("ann@example.com")
         .dispatch()
         .await?;
     assert_eq!(campaign.progress.status, CampaignStatus::Failed);
-    let recipient = campaigns().await.recipients(&campaign.uuid, 0, None).await?.remove(0);
+    let recipient = campaigns().await?.recipients(&campaign.uuid, 0, None).await?.remove(0);
     assert_eq!(
         recipient.error_message,
         Some(CampaignsError::NotificationNotConfigured.to_string())
@@ -120,7 +120,7 @@ async fn the_notification_job_fails_each_recipient_without_a_notification(app: A
 async fn a_host_job_delivers_on_the_sending_queue(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let campaign = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .to("ann@example.com")
         .to("bounce@example.com")
@@ -136,7 +136,7 @@ async fn the_batch_goes_to_the_sending_queue_and_finishes_later(app: Application
     let _ = &app;
     let queue = queue::fake();
     let campaign = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .to_all(["a@example.com", "b@example.com"])
         .dispatch()
@@ -154,7 +154,7 @@ async fn the_mail_job_keeps_the_mailer_sender_when_the_campaign_has_none(app: Ap
     let _ = &app;
     let mail = mail::fake();
     campaigns()
-        .await
+        .await?
         .create("Sale", "<b>Body</b>")
         .to_recipient(CampaignRecipient::address("", "ann@example.com"))
         .dispatch()
@@ -185,9 +185,15 @@ fn a_route_answers_only_on_its_channel() {
     );
     assert!(CampaignRoute::new("slack", "#general", "Ann").slack_route().is_some());
     assert!(
-        CampaignRoute::new("slack", "https://hooks.slack.test/x", "Ann")
+        CampaignRoute::new("slack", "https://hooks.slack.com/services/T/B/x", "Ann")
             .slack_route()
             .is_some()
+    );
+    // Any other URL gets no route (Q26).
+    assert!(
+        CampaignRoute::new("slack", "https://hooks.slack.test/x", "Ann")
+            .slack_route()
+            .is_none()
     );
     assert!(CampaignRoute::new("slack", "#general", "Ann").mail_address().is_none());
 }

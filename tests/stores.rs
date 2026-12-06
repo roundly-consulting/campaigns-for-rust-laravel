@@ -115,6 +115,7 @@ async fn the_memory_store_keeps_the_contract(app: Application) -> laravel::Resul
     contract(Arc::new(InMemoryCampaignStore::default())).await
 }
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create_database)]
 async fn the_database_store_keeps_the_contract(app: Application) -> laravel::Result<()> {
     let _ = &app;

@@ -1,5 +1,7 @@
 //! Prepare → start → deliveries → finish, on the in-memory and the database store.
 
+#![cfg_attr(any(feature = "uuid-keys", feature = "ulid-keys"), allow(unused_imports))]
+
 mod common;
 
 use campaigns_for_rust_laravel::events::{
@@ -13,7 +15,7 @@ use laravel::testing::prelude::*;
 
 async fn dispatch_to_two() -> laravel::Result<campaigns_for_rust_laravel::Campaign> {
     Ok(campaigns()
-        .await
+        .await?
         .create("Spring sale", "<p>Sale</p>")
         .from_named("news@shop.test", "Shop")
         .to("ann@example.com")
@@ -38,10 +40,10 @@ async fn sends_and_completes() -> laravel::Result<()> {
             && sent.html().is_some_and(|html| html.contains("Sale"))
     });
 
-    let stored = campaigns().await.find_or_fail(&campaign.uuid).await?;
+    let stored = campaigns().await?.find_or_fail(&campaign.uuid).await?;
     assert_eq!(stored.progress.status, CampaignStatus::Completed);
     assert_eq!(stored.batch, campaign.batch);
-    let recipients = campaigns().await.recipients(&campaign.uuid, 0, None).await?;
+    let recipients = campaigns().await?.recipients(&campaign.uuid, 0, None).await?;
     assert!(recipients.iter().all(|recipient| recipient.has_been_processed));
     Ok(())
 }
@@ -85,6 +87,7 @@ async fn every_transition_fires_its_event(app: Application) -> laravel::Result<(
     Ok(())
 }
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create_database)]
 async fn a_campaign_where_every_delivery_failed_ends_failed(app: Application) -> laravel::Result<()> {
     let _ = &app;
@@ -93,7 +96,7 @@ async fn a_campaign_where_every_delivery_failed_ends_failed(app: Application) ->
     let user = common::user("Ann").await;
     let recipient = CampaignRecipient::for_model(&user, "Ann", None)?;
     let campaign = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .to_recipient(recipient.clone())
         .dispatch()
@@ -102,7 +105,7 @@ async fn a_campaign_where_every_delivery_failed_ends_failed(app: Application) ->
     assert_eq!(campaign.progress.failed, 1);
     assert_eq!(campaign.progress.sent, 0);
     events.assert_dispatched::<CampaignFailed>();
-    let stored = campaigns().await.recipient(&campaign.uuid, &recipient.uuid).await?;
+    let stored = campaigns().await?.recipient(&campaign.uuid, &recipient.uuid).await?;
     assert!(stored.error_occured);
     assert_eq!(
         stored.error_message.as_deref(),
@@ -118,13 +121,14 @@ async fn a_campaign_where_every_delivery_failed_ends_failed(app: Application) ->
     Ok(())
 }
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create_database)]
 async fn a_mixed_campaign_completes_and_counts_both(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let _mail = mail::fake();
     let user = common::user("Ann").await;
     let campaign = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .to("bob@example.com")
         .to_recipient(CampaignRecipient::for_model(&user, "Ann", None)?)
@@ -139,7 +143,7 @@ async fn a_mixed_campaign_completes_and_counts_both(app: Application) -> laravel
 #[laravel::test(app = common::create_database)]
 async fn nobody_to_send_to_completes_at_once(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    let campaign = campaigns().await.create("Hi", "Hello").dispatch().await?;
+    let campaign = campaigns().await?.create("Hi", "Hello").dispatch().await?;
     assert_eq!(campaign.progress.status, CampaignStatus::Completed);
     assert_eq!(campaign.progress.total, 0);
     assert!(campaign.batch.is_none());
@@ -149,7 +153,7 @@ async fn nobody_to_send_to_completes_at_once(app: Application) -> laravel::Resul
 #[laravel::test(app = common::create_database)]
 async fn preparing_resets_the_campaign_and_refuses_a_taken_uuid(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let campaign = api
         .create("Hi", "Hello")
         .uuid("3b0f8a52-6c1e-4f7a-9d2b-8e5c4a1f0d73")
@@ -175,7 +179,7 @@ async fn only_a_pending_campaign_starts(app: Application) -> laravel::Result<()>
     let _ = &app;
     let _mail = mail::fake();
     let campaign = dispatch_to_two().await?;
-    let again = campaigns().await.start(&campaign.uuid).await;
+    let again = campaigns().await?.start(&campaign.uuid).await;
     assert!(matches!(
         again,
         Err(CampaignsError::CannotStart {
@@ -184,7 +188,7 @@ async fn only_a_pending_campaign_starts(app: Application) -> laravel::Result<()>
         })
     ));
     assert!(matches!(
-        campaigns().await.start("3b0f8a52-6c1e-4f7a-9d2b-8e5c4a1f0d73").await,
+        campaigns().await?.start("3b0f8a52-6c1e-4f7a-9d2b-8e5c4a1f0d73").await,
         Err(CampaignsError::CampaignNotFound { .. })
     ));
     Ok(())
@@ -195,7 +199,7 @@ async fn cancelling_ends_a_live_campaign_and_leaves_a_finished_one(app: Applicat
     let _ = &app;
     let _mail = mail::fake();
     let events = event::fake();
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let pending = api.create("Hi", "Hello").to("ann@example.com").prepare().await?;
     let cancelled = api.cancel(&pending.uuid).await?;
     assert_eq!(cancelled.progress.status, CampaignStatus::Canceled);
@@ -222,7 +226,7 @@ async fn cancelling_ends_a_live_campaign_and_leaves_a_finished_one(app: Applicat
 #[laravel::test(app = common::create_database)]
 async fn handles_read_and_record(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let campaign = api
         .create("Hi", "Hello")
         .to_all(["a@example.com", "b@example.com", "c@example.com"])
@@ -278,7 +282,7 @@ async fn handles_read_and_record(app: Application) -> laravel::Result<()> {
 #[laravel::test(app = common::create_database)]
 async fn a_recipient_of_another_campaign_is_copied_never_moved(app: Application) -> laravel::Result<()> {
     let _ = &app;
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let first = api.create("One", "Body").to("ann@example.com").prepare().await?;
     let original = api.recipients(&first.uuid, 0, None).await?.remove(0);
     let second = api

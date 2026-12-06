@@ -60,7 +60,7 @@ impl PendingCampaign {
     /// Under this uuid instead of a fresh one.
     #[must_use]
     pub fn uuid(mut self, uuid: impl Into<String>) -> Self {
-        self.uuid = uuid.into();
+        self.uuid = crate::campaign::normalise_uuid(uuid.into());
         self
     }
 
@@ -165,8 +165,9 @@ impl PendingCampaign {
     ///
     /// # Errors
     ///
-    /// When the contacts can't be read (an owner keyed other than by integer, as contacts
-    /// stores them).
+    /// When the contacts can't be read, or the owner's key isn't the type contacts stores
+    /// (contacts' own `uuid-keys` / `ulid-keys` builds pick it):
+    /// [`CampaignsError::Contacts`](crate::CampaignsError::Contacts).
     pub async fn to_owner<M>(mut self, owner: &M) -> Result<Self>
     where
         M: CampaignOwner,
@@ -245,7 +246,7 @@ impl PendingCampaign {
     fn add(&mut self, recipient: CampaignRecipient) {
         let key = match &recipient.recipient {
             Some(model) => {
-                let id = keys::parse(&model.id).map_or_else(|| model.id.to_string(), |id| id.to_string());
+                let id = keys::parse(&model.id).map_or_else(|| model.id.to_string(), |id| keys::render(&id));
                 format!("model:{}:{id}", model.kind)
             }
             None => format!(

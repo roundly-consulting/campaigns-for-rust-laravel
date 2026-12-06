@@ -8,7 +8,21 @@ use crate::events::RecipientFailed;
 use crate::recipient::CampaignRecipient;
 use crate::store::CampaignStore;
 
-/// Marks a recipient failed with the reason and fires `RecipientFailed`.
+/// The longest failure reason stored, in bytes: a MySQL `text` column holds 65 535, and a
+/// provider's error page can be longer.
+pub(crate) const MAX_STORED_REASON: usize = 60_000;
+
+/// `reason` cut to [`MAX_STORED_REASON`] bytes on a character boundary.
+pub(crate) fn stored_reason(reason: &str) -> &str {
+    let mut end = reason.len().min(MAX_STORED_REASON);
+    while !reason.is_char_boundary(end) {
+        end -= 1;
+    }
+    &reason[..end]
+}
+
+/// Marks a recipient failed with the reason (stored up to 60 000 bytes; the event carries all of
+/// it) and fires `RecipientFailed`.
 pub struct MarkRecipientFailed {
     store: Arc<dyn CampaignStore>,
 }
@@ -24,13 +38,15 @@ impl MarkRecipientFailed {
     /// # Errors
     ///
     /// [`CampaignsError::RecipientNotFound`] for a recipient of another campaign; store and
-    /// listener failures.
+    /// listener failures; [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication)
+    /// outside an application.
     pub async fn execute(
         &self,
         campaign: &Campaign,
         mut recipient: CampaignRecipient,
         error: &str,
     ) -> Result<CampaignRecipient> {
+        package_toolkit_for_rust_laravel::app::ensure_running("MarkRecipientFailed::execute()")?;
         if !recipient.belongs_to(&campaign.uuid) {
             return Err(CampaignsError::RecipientNotFound {
                 campaign: campaign.uuid.clone(),
@@ -39,7 +55,7 @@ impl MarkRecipientFailed {
         }
         recipient.has_been_processed = false;
         recipient.error_occured = true;
-        recipient.error_message = Some(error.to_owned());
+        recipient.error_message = Some(stored_reason(error).to_owned());
         self.store
             .save_recipients(&campaign.uuid, std::slice::from_ref(&recipient))
             .await?;

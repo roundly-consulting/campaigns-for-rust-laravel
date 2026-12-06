@@ -1,10 +1,11 @@
 //! The `campaigns` row.
 
 use laravel::db::{Builder, Condition, col};
-use laravel::model::{Faker, IntoCreate, create, factory, model};
+use laravel::model::{Faker, IntoCreate, create, factory, model, update};
 use laravel::str::Uuid;
 use laravel::time::Timestamp;
 
+use crate::events::{CampaignRestored, CampaignTrashed};
 use crate::models::CampaignRecipientRecord;
 use crate::status::CampaignStatus;
 
@@ -73,6 +74,50 @@ impl CampaignRecord {
     /// Whether it was trashed.
     pub fn trashed(&self) -> bool {
         self.deleted_at.is_some()
+    }
+
+    /// Trashes it (PHP's soft `delete()`): the row and its uuid stay taken, every store read skips
+    /// it, and [`CampaignTrashed`] fires. Like PHP's soft delete, it fires no `Updated` event.
+    ///
+    /// # Errors
+    ///
+    /// A database or listener failure.
+    pub async fn trash(&mut self) -> laravel::Result<()> {
+        update!(self {
+            deleted_at: Some(crate::campaign::now())
+        })
+        .quietly()
+        .await?;
+        CampaignTrashed { record: self.clone() }.dispatch().await
+    }
+
+    /// Restores a trashed campaign (PHP's `restore()`) and fires [`CampaignRestored`].
+    ///
+    /// # Errors
+    ///
+    /// A database or listener failure.
+    pub async fn restore(&mut self) -> laravel::Result<()> {
+        update!(self {
+            deleted_at: None::<Timestamp>
+        })
+        .await?;
+        CampaignRestored { record: self.clone() }.dispatch().await
+    }
+
+    /// Deletes the row for good, with every recipient row under its uuid (trashed ones too), so
+    /// the uuid is free for a new campaign that sends only to its own recipients. A plain
+    /// builder `delete()` leaves the recipients, and they keep the uuid taken.
+    ///
+    /// # Errors
+    ///
+    /// A database failure.
+    pub async fn force_delete(self) -> laravel::Result<()> {
+        CampaignRecipientRecord::query()
+            .filter(CampaignRecipientRecord::campaign_uuid.eq(self.uuid))
+            .delete()
+            .await?;
+        Self::query().filter(Self::id.eq(self.id)).delete().await?;
+        Ok(())
     }
 
     /// Its live recipients in the order they were added (the PHP `recipients` relation).

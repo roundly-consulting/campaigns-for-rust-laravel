@@ -7,14 +7,19 @@ use laravel::queue::{Attempt, Batch, Job, Queueable, callback, job};
 use crate::actions::FinishCampaign;
 use crate::campaign::Campaign;
 use crate::error::{CampaignsError, Result};
-use crate::notification::CampaignRoute;
+use crate::notification::{CHANNELS, CampaignRoute, is_foreign_url};
 use crate::recipient::CampaignRecipient;
 use crate::registry::CampaignsRegistry;
 use crate::settings::CampaignSettings;
 
 /// A job that delivers one campaign to one recipient (the PHP `ProcessesCampaignRecipient`).
 /// Register your own with `CampaignsServiceProvider::new().recipient_job::<J>()`; it records the
-/// outcome with `campaigns().of(&campaign).mark_processed(..)` / `.mark_failed(..)`.
+/// outcome with `campaigns().await?.of(&campaign).mark_processed(..)` / `.mark_failed(..)`.
+///
+/// The shipped jobs run once (the queue's default `tries = 1`) and skip a recipient the store
+/// already holds as processed, or a campaign it holds as Canceled. A job of your own that allows
+/// more tries can deliver twice when a worker dies between the send and the record: check
+/// `campaigns().await?.recipient(..)` first, as the shipped jobs do.
 pub trait ProcessesCampaignRecipient: Job + Sized {
     /// The job for `recipient` of `campaign`.
     fn new(campaign: Campaign, recipient: CampaignRecipient) -> Self;
@@ -39,7 +44,7 @@ impl ProcessesCampaignRecipient for SendCampaignEmail {
 #[job(name = "campaigns.send-email")]
 impl SendCampaignEmail {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
-        if cancelled(attempt).await? {
+        if cancelled(attempt).await? || handled(&self.campaign, &self.recipient).await? {
             return Ok(());
         }
         let outcome = send_email(&self.campaign, &self.recipient).await;
@@ -89,7 +94,7 @@ impl ProcessesCampaignRecipient for SendCampaignNotification {
 #[job(name = "campaigns.send-notification")]
 impl SendCampaignNotification {
     async fn handle(self, attempt: &Attempt) -> laravel::Result<()> {
-        if cancelled(attempt).await? {
+        if cancelled(attempt).await? || handled(&self.campaign, &self.recipient).await? {
             return Ok(());
         }
         let outcome = send_notification(&self.campaign, &self.recipient).await;
@@ -99,30 +104,59 @@ impl SendCampaignNotification {
 
 async fn send_notification(campaign: &Campaign, recipient: &CampaignRecipient) -> Result<()> {
     let channel = CampaignSettings.notification_channel().await?;
+    if !CHANNELS.contains(&channel.as_str()) {
+        return Err(CampaignsError::UnsupportedChannel { channel });
+    }
     let address = recipient
         .reachable_at
         .clone()
         .ok_or_else(|| CampaignsError::RecipientHasNoAddress {
             recipient: recipient.uuid.clone(),
         })?;
-    let route = CampaignRoute::new(channel, address, recipient.name.clone());
+    if channel == "slack" && is_foreign_url(&address) {
+        return Err(CampaignsError::SlackWebhookRefused { address });
+    }
+    let route = CampaignRoute::new(channel.clone(), address, recipient.name.clone());
     let registry = CampaignsRegistry::current().await;
     let send = registry
-        .notify(campaign.clone(), recipient.clone(), route)
+        .notify(campaign.clone(), recipient.clone(), route.clone())
         .ok_or(CampaignsError::NotificationNotConfigured)?;
     send.await?;
+    // The framework drops a notifiable that receives no message and reports success: a
+    // notification without a message on this channel sent nothing.
+    if !route.was_answered() {
+        return Err(CampaignsError::NothingToSend { channel });
+    }
     Ok(())
 }
 
 /// Records the delivery's outcome; any failure is the recipient's, with its message.
 async fn record(campaign: Campaign, recipient: CampaignRecipient, outcome: Result<()>) -> laravel::Result<()> {
-    let campaigns = crate::campaigns().await;
+    let campaigns = crate::campaigns().await?;
     let handle = campaigns.of(&campaign);
     match outcome {
         Ok(()) => handle.mark_processed(recipient).await?,
         Err(error) => handle.mark_failed(recipient, &error.to_string()).await?,
     };
     Ok(())
+}
+
+/// Whether the delivery already happened or must not: the store holds the campaign Canceled (a
+/// cancel that raced the start), or holds the recipient already processed (a redelivered job).
+/// The context's own in-memory store holds neither, so its jobs always run.
+async fn handled(campaign: &Campaign, recipient: &CampaignRecipient) -> Result<bool> {
+    let store = crate::store::resolve().await?;
+    if store
+        .find(&campaign.uuid)
+        .await?
+        .is_some_and(|stored| stored.progress.status == crate::status::CampaignStatus::Canceled)
+    {
+        return Ok(true);
+    }
+    Ok(store
+        .find_recipient(&campaign.uuid, &recipient.uuid)
+        .await?
+        .is_some_and(|stored| stored.has_been_processed))
 }
 
 /// Whether the job's batch was cancelled (the campaign was).

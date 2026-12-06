@@ -10,6 +10,7 @@ use std::sync::Arc;
 use package_toolkit_for_rust_laravel::async_trait;
 
 pub use database::DatabaseCampaignStore;
+pub(crate) use database::uuid_of;
 pub use memory::InMemoryCampaignStore;
 
 use crate::campaign::Campaign;
@@ -71,6 +72,14 @@ pub trait CampaignStore: Send + Sync {
 
     /// The campaign's recipients counted by outcome.
     async fn count_recipients(&self, campaign_uuid: &str) -> Result<RecipientCounts>;
+
+    /// Removes the campaign and its recipients after a prepare that inserted it failed later (a
+    /// recipient the store refused, a failing `CampaignPrepared` listener), so the uuid is free
+    /// again. The default removes nothing; both shipped stores remove both.
+    async fn discard(&self, campaign_uuid: &str) -> Result<()> {
+        let _ = campaign_uuid;
+        Ok(())
+    }
 }
 
 /// The context's in-memory store: one per request, command, queued job or test, like PHP's
@@ -85,21 +94,25 @@ async fn memory_store() -> laravel::Result<Arc<InMemoryCampaignStore>> {
 ///
 /// # Errors
 ///
-/// An unknown `CAMPAIGNS_STORE`.
+/// An unknown `CAMPAIGNS_STORE`;
+/// [`NoApplication`](package_toolkit_for_rust_laravel::app::NoApplication) outside an application.
 pub async fn configured() -> Result<Arc<dyn CampaignStore>> {
     resolve().await
 }
 
 pub(crate) async fn resolve() -> Result<Arc<dyn CampaignStore>> {
+    Ok(resolve_shared().await?.0)
+}
+
+/// The configured store, and whether every context sees the same data (the database store or a
+/// registered one), unlike the context's own in-memory store.
+pub(crate) async fn resolve_shared() -> Result<(Arc<dyn CampaignStore>, bool)> {
+    package_toolkit_for_rust_laravel::app::ensure_running("campaigns()")?;
     if let Some(store) = CampaignsRegistry::current().await.store() {
-        return Ok(store);
+        return Ok((store, true));
     }
     match CampaignsConfig::current().store_kind()? {
-        // Outside an application there is no context to keep a store for: a fresh one.
-        StoreKind::Memory if laravel::context::Context::current().is_none() => {
-            Ok(Arc::new(InMemoryCampaignStore::default()))
-        }
-        StoreKind::Memory => Ok(memory_store().await?),
-        StoreKind::Database => Ok(Arc::new(DatabaseCampaignStore)),
+        StoreKind::Memory => Ok((memory_store().await?, false)),
+        StoreKind::Database => Ok((Arc::new(DatabaseCampaignStore), true)),
     }
 }

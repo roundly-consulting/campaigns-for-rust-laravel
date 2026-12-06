@@ -14,7 +14,7 @@
 //!
 //! ```ignore
 //! let campaign = campaigns()
-//!     .await
+//!     .await?
 //!     .create("Spring sale", "<p>Everything is 20% off.</p>")
 //!     .from_named("news@shop.test", "Shop")
 //!     .to("ann@example.com")
@@ -50,6 +50,7 @@ pub mod store;
 pub use campaign::{Campaign, CampaignProgress};
 pub use config::{CampaignsConfig, StoreKind};
 pub use contract::CampaignsApi;
+pub use enums_for_rust_laravel::Helpers;
 pub use error::{CampaignsError, Result};
 pub use fake::{CampaignsFake, RecipientMatch};
 pub use handle::{CampaignHandle, Campaigns, campaigns};
@@ -58,6 +59,7 @@ pub use keys::{RecipientId, recipient_key_type};
 pub use manager::CampaignsManager;
 pub use notification::{CampaignNotification, CampaignRoute};
 pub use owner::CampaignOwner;
+pub use package_toolkit_for_rust_laravel::async_trait;
 pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 pub use pending::PendingCampaign;
 pub use provider::CampaignsServiceProvider;

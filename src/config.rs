@@ -198,6 +198,14 @@ impl CampaignsConfig {
         self.only_verified()?;
         self.recipient_contact_type()?;
         self.recipient_key_type()?;
+        let channel = self.notification_channel();
+        if !crate::notification::CHANNELS.contains(&channel.as_str()) {
+            return Err(ConfigError::not_one_of(
+                "campaigns.notification-channel",
+                &channel,
+                &crate::notification::CHANNELS,
+            ));
+        }
         Ok(())
     }
 }

@@ -1,6 +1,10 @@
 //! The package's errors (the PHP `CampaignException` family and the builder's
 //! `InvalidArgumentException`s), with the PHP twin's messages word for word.
 
+use std::sync::Arc;
+
+use contacts_for_rust_laravel::ContactsError;
+use options_for_rust_laravel::OptionsError;
 use package_toolkit_for_rust_laravel::config::ConfigError;
 
 use crate::status::CampaignStatus;
@@ -64,7 +68,7 @@ pub enum CampaignsError {
     /// An address-based delivery job was given a model recipient without an address (the PHP
     /// `RecipientHasNoAddress`).
     #[error(
-        "Recipient [{recipient}] has no reachableAt address to deliver to. Give it one, or set campaigns.process-recipient-job to a job that delivers to the model."
+        "Recipient [{recipient}] has no reachableAt address to deliver to. Give it one, or set campaigns.process-recipient-job to a job that delivers to the model. In Rust: CampaignsServiceProvider::new().recipient_job::<J>()."
     )]
     #[status(422)]
     RecipientHasNoAddress {
@@ -90,9 +94,44 @@ pub enum CampaignsError {
 
     /// `SendCampaignNotification` ran without a registered notification.
     #[error(
-        "Set the [campaigns.notification] config to a CampaignNotification class before using SendCampaignNotification."
+        "Set the [campaigns.notification] config to a CampaignNotification class before using SendCampaignNotification. In Rust: CampaignsServiceProvider::new().notification::<N>()."
     )]
     NotificationNotConfigured,
+
+    /// `SendCampaignNotification` was told to route on a channel `CampaignRoute` doesn't answer.
+    #[error("Campaign notifications are routed on mail, sms, vonage or slack; [{channel}] is none of them.")]
+    UnsupportedChannel {
+        /// The channel the `campaigns.channel` option names.
+        channel: String,
+    },
+
+    /// The registered notification has no message on the channel the recipient is routed on.
+    #[error("The campaign notification has no message on the [{channel}] channel, so nothing was sent.")]
+    NothingToSend {
+        /// The channel.
+        channel: String,
+    },
+
+    /// A Slack recipient address that is a URL, but not a Slack incoming-webhook URL: the worker
+    /// would POST to wherever the (often user-entered) address points.
+    #[error(
+        "Slack recipient routes are channel names or https://hooks.slack.com/ webhook URLs; [{address}] is neither."
+    )]
+    #[status(422)]
+    SlackWebhookRefused {
+        /// The refused address.
+        address: String,
+    },
+
+    /// `start()` queued the batch but could not store its id on the campaign, which other
+    /// processes kept changing.
+    #[error("Campaign [{uuid}] started batch [{batch}], but its id could not be stored on the campaign.")]
+    BatchNotRecorded {
+        /// The campaign.
+        uuid: String,
+        /// The batch's id.
+        batch: String,
+    },
 
     /// The database store was handed a campaign or recipient uuid that is not a UUID.
     #[error("The database campaign store keeps UUIDs only; [{uuid}] is not one.")]
@@ -117,13 +156,13 @@ pub enum CampaignsError {
     #[error("{0}")]
     InvalidConfiguration(ConfigError),
 
-    /// A contacts read failed.
-    #[error("{0}")]
-    Contacts(String),
+    /// A contacts read failed (an owner whose key contacts can't store, say).
+    #[error(transparent)]
+    Contacts(ContactsError),
 
     /// An options read or write failed.
-    #[error("{0}")]
-    Options(String),
+    #[error(transparent)]
+    Options(Arc<OptionsError>),
 
     /// A database, queue or framework failure.
     #[error("{0}")]
@@ -142,15 +181,21 @@ impl From<ConfigError> for CampaignsError {
     }
 }
 
-impl From<contacts_for_rust_laravel::ContactsError> for CampaignsError {
-    fn from(error: contacts_for_rust_laravel::ContactsError) -> Self {
-        Self::Contacts(error.to_string())
+impl From<ContactsError> for CampaignsError {
+    fn from(error: ContactsError) -> Self {
+        match error {
+            ContactsError::Framework(inner) => Self::lift(inner),
+            other => Self::Contacts(other),
+        }
     }
 }
 
-impl From<options_for_rust_laravel::OptionsError> for CampaignsError {
-    fn from(error: options_for_rust_laravel::OptionsError) -> Self {
-        Self::Options(error.to_string())
+impl From<OptionsError> for CampaignsError {
+    fn from(error: OptionsError) -> Self {
+        match error {
+            OptionsError::Framework(inner) => Self::lift(inner),
+            other => Self::Options(Arc::new(other)),
+        }
     }
 }
 

@@ -1,5 +1,7 @@
 //! Recipients from addresses, contacts, contact owners and host models.
 
+#![cfg_attr(any(feature = "uuid-keys", feature = "ulid-keys"), allow(unused_imports))]
+
 mod common;
 
 use campaigns_for_rust_laravel::settings::{DefaultRecipientContactType, OnlyVerifiedRecipients, RecipientContactType};
@@ -42,7 +44,7 @@ async fn contact(
 async fn addresses_are_added_once_whatever_their_case(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let pending = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .to("Ann@Example.com")
         .to(" ann@example.com ")
@@ -58,6 +60,7 @@ async fn addresses_are_added_once_whatever_their_case(app: Application) -> larav
     Ok(())
 }
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create)]
 async fn a_model_is_added_once_whatever_its_key_reads(app: Application) -> laravel::Result<()> {
     let _ = &app;
@@ -66,10 +69,19 @@ async fn a_model_is_added_once_whatever_its_key_reads(app: Application) -> larav
         "00000000-0000-4000-8000-000000000001",
         "Ann",
         None,
+        Some(ModelRef::new("user", user.id.to_string())),
+    )?;
+    // A zero-padded key is no spelling of the integer key: never the same model (A11).
+    let padded = CampaignRecipient::new(
+        "00000000-0000-4000-8000-000000000002",
+        "Ann",
+        None,
         Some(ModelRef::new("user", format!("0{}", user.id))),
     )?;
+    assert!(!padded.is_for(&user));
+    assert!(padded.model::<common::User>().await?.is_none());
     let pending = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .to_recipient(CampaignRecipient::for_model(
             &user,
@@ -120,13 +132,13 @@ async fn an_owner_resolves_through_its_primary_contact_and_name(app: Application
     contact(Some(&owner), "email", "primary@example.com", "", None, true, true).await?;
     contact(Some(&owner), "phone", "+421900000000", "", None, true, true).await?;
 
-    let pending = campaigns().await.create("Hi", "Hello").to_owner(&ann).await?;
+    let pending = campaigns().await?.create("Hi", "Hello").to_owner(&ann).await?;
     let recipient = &pending.recipients()[0];
     assert_eq!(recipient.reachable_at.as_deref(), Some("primary@example.com"));
     assert_eq!(recipient.name, "Ann");
 
     let by_phone = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .via_contact_type(ContactType::Phone)
         .to_owner(&ann)
@@ -136,7 +148,7 @@ async fn an_owner_resolves_through_its_primary_contact_and_name(app: Application
     DefaultRecipientContactType::global()
         .set(RecipientContactType(ContactType::Phone))
         .await?;
-    let by_option = campaigns().await.create("Hi", "Hello").to_owners(&[ann]).await?;
+    let by_option = campaigns().await?.create("Hi", "Hello").to_owners(&[ann]).await?;
     assert_eq!(by_option.recipients()[0].reachable_at.as_deref(), Some("+421900000000"));
     Ok(())
 }
@@ -149,14 +161,14 @@ async fn only_verified_contacts_count_when_asked(app: Application) -> laravel::R
     contact(Some(&owner), "email", "unverified@example.com", "", None, true, false).await?;
     contact(Some(&owner), "email", "verified@example.com", "", None, false, true).await?;
 
-    let all = campaigns().await.create("Hi", "Hello").to_owner(&bob).await?;
+    let all = campaigns().await?.create("Hi", "Hello").to_owner(&bob).await?;
     assert_eq!(
         all.recipients()[0].reachable_at.as_deref(),
         Some("unverified@example.com")
     );
 
     let verified = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .only_verified(true)
         .to_owner(&bob)
@@ -178,7 +190,7 @@ async fn only_verified_contacts_count_when_asked(app: Application) -> laravel::R
         false,
     )
     .await?;
-    let skipped = campaigns().await.create("Hi", "Hello").to_owner(&nobody).await?;
+    let skipped = campaigns().await?.create("Hi", "Hello").to_owner(&nobody).await?;
     assert_eq!(skipped.recipients().len(), 0);
     Ok(())
 }
@@ -213,7 +225,7 @@ async fn a_contact_is_named_after_its_owner_then_itself(app: Application) -> lar
     let unverified = contact(None, "email", "u@example.com", "U", None, false, false).await?;
 
     let pending = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .to_contacts(&[owned, titled, labelled, bare, foreign])
         .await?;
@@ -225,7 +237,7 @@ async fn a_contact_is_named_after_its_owner_then_itself(app: Application) -> lar
     assert_eq!(names, ["Ann", "Named", "Label", "bare@example.com", "Team"]);
 
     let verified_only = campaigns()
-        .await
+        .await?
         .create("Hi", "Hello")
         .only_verified(true)
         .to_contact(&unverified)

@@ -1,10 +1,13 @@
 //! The fake records what a test does and refuses what the manager refuses.
 
+#![cfg_attr(any(feature = "uuid-keys", feature = "ulid-keys"), allow(unused_imports))]
+
 mod common;
 
 use campaigns_for_rust_laravel::{CampaignRecipient, CampaignStatus, CampaignsError, RecipientMatch, campaigns};
 use laravel::testing::prelude::*;
 
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create)]
 async fn the_fake_records_and_asserts(app: Application) -> laravel::Result<()> {
     let fake = common::faked(&app);
@@ -16,7 +19,7 @@ async fn the_fake_records_and_asserts(app: Application) -> laravel::Result<()> {
     fake.assert_nothing_failed();
 
     let user = common::user("Ann").await;
-    let api = campaigns().await;
+    let api = campaigns().await?;
     let prepared = api
         .create("Draft", "Body")
         .to("ann@example.com")
@@ -109,14 +112,14 @@ async fn the_fake_assertions_fail_loudly(app: Application) -> laravel::Result<()
     assert!(failures.iter().all(Result::is_err));
 
     let sent = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .to("a@example.com")
         .dispatch()
         .await?;
-    let recipient = campaigns().await.recipients(&sent.uuid, 0, None).await?.remove(0);
-    campaigns().await.of(&sent).mark_failed(recipient.clone(), "x").await?;
-    campaigns().await.cancel(&sent.uuid).await?;
+    let recipient = campaigns().await?.recipients(&sent.uuid, 0, None).await?.remove(0);
+    campaigns().await?.of(&sent).mark_failed(recipient.clone(), "x").await?;
+    campaigns().await?.cancel(&sent.uuid).await?;
     let more = [
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fake.assert_nothing_created())),
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fake.assert_nothing_dispatched())),
@@ -125,7 +128,7 @@ async fn the_fake_assertions_fail_loudly(app: Application) -> laravel::Result<()
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fake.assert_nothing_failed())),
     ];
     assert!(more.iter().all(Result::is_err));
-    campaigns().await.of(&sent).mark_processed(recipient).await?;
+    campaigns().await?.of(&sent).mark_processed(recipient).await?;
     assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| fake.assert_nothing_processed())).is_err());
     Ok(())
 }

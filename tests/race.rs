@@ -35,7 +35,7 @@ async fn concurrent_starts_send_each_recipient_once(app: Application) -> laravel
     app.command("migrate:fresh --force").await.assert_successful();
     let mail = mail::fake();
     let campaign = campaigns()
-        .await
+        .await?
         .create("Sale", "Body")
         .uuid(UUID)
         .to_all(["a@example.com", "b@example.com", "c@example.com"])
@@ -45,7 +45,7 @@ async fn concurrent_starts_send_each_recipient_once(app: Application) -> laravel
     let mut tasks = Vec::new();
     for _ in 0..6 {
         tasks.push(laravel::task::spawn(async {
-            retried(|| async { campaigns().await.start(UUID).await }).await
+            retried(|| async { campaigns().await?.start(UUID).await }).await
         }));
     }
     let (mut started, mut refused) = (0, 0);
@@ -58,7 +58,7 @@ async fn concurrent_starts_send_each_recipient_once(app: Application) -> laravel
     }
     assert_eq!((started, refused), (1, 5));
     mail.assert_sent_times::<Message>(3);
-    let stored = campaigns().await.find_or_fail(&campaign.uuid).await?;
+    let stored = campaigns().await?.find_or_fail(&campaign.uuid).await?;
     assert_eq!(stored.progress.status, CampaignStatus::Completed);
     assert_eq!((stored.progress.sent, stored.progress.total), (3, 3));
     Ok(())
@@ -72,7 +72,7 @@ async fn concurrent_prepares_of_one_uuid_leave_one_campaign(app: Application) ->
         tasks.push(laravel::task::spawn(async move {
             retried(|| async {
                 campaigns()
-                    .await
+                    .await?
                     .create(format!("Take {index}"), "Body")
                     .uuid(UUID)
                     .to(format!("{index}@example.com"))
@@ -91,6 +91,6 @@ async fn concurrent_prepares_of_one_uuid_leave_one_campaign(app: Application) ->
         }
     }
     assert_eq!((prepared, taken), (1, 5));
-    assert_eq!(campaigns().await.recipients(UUID, 0, None).await?.len(), 1);
+    assert_eq!(campaigns().await?.recipients(UUID, 0, None).await?.len(), 1);
     Ok(())
 }

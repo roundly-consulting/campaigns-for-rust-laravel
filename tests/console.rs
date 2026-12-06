@@ -126,7 +126,7 @@ async fn cancel_prints_the_php_messages(app: Application) -> laravel::Result<()>
 
     let _fake = common::faked(&app);
     let pending = campaigns()
-        .await
+        .await?
         .create("Unit", "Hello")
         .uuid("3b0f8a52-6c1e-4f7a-9d2b-8e5c4a1f0d73")
         .to("a@example.com")
