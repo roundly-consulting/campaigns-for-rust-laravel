@@ -34,8 +34,13 @@ Requires Rust 1.99 and Laravel Rust 0.2. Campaigns build on
 use your queue's batch tables.
 
 ```bash
-cargo add campaigns-for-rust-laravel --features postgres   # or mysql, sqlite
+cargo add campaigns-for-rust-laravel
+cargo add contacts-for-rust-laravel
+cargo add options-for-rust-laravel
 ```
+
+Your app's `laravel-rust` database driver feature completes the build. For `CampaignStatus::values()`
+and the other enum helpers, `cargo add enums-for-rust-laravel` too.
 
 ```rust
 Application::configure().with_providers(|providers| {
@@ -58,7 +63,7 @@ impl CampaignOwner for User {
 
 // With CAMPAIGNS_STORE=database: Ann gets the campaign at her primary email contact.
 let campaign = campaigns()
-    .await
+    .await?
     .create("Spring sale", "<p>Everything is 20% off this week.</p>")
     .from_named("news@shop.test", "Shop")
     .to("bob@example.com")
@@ -67,7 +72,7 @@ let campaign = campaigns()
     .dispatch()
     .await?;
 
-let progress = campaigns().await.campaign(&campaign.uuid).await?.progress().await?;
+let progress = campaigns().await?.campaign(&campaign.uuid).await?.progress().await?;
 // progress.status == Completed, progress.sent == 2, progress.percentage() == 100.0
 ```
 
