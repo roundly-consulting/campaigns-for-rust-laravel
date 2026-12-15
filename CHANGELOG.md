@@ -45,3 +45,5 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 - `save_if_status` keeps the stored batch id when the campaign in hand has none, in both stores:
   a cancel that read before the start recorded the batch no longer erases it, so the batch is
   cancelled too.
+- `CampaignsFake`: a started campaign with nobody to send to ends Completed, as the real start
+  does, and `assert_started`, `assert_cancelled` and `RecipientMatch::Uuid` match uuids in any case.

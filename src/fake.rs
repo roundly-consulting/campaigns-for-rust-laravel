@@ -55,7 +55,7 @@ impl RecipientMatch {
 
     fn matches(&self, recorded: &CampaignRecipient) -> bool {
         match self {
-            Self::Uuid(uuid) => recorded.uuid == *uuid,
+            Self::Uuid(uuid) => crate::campaign::same_uuid(&recorded.uuid, uuid),
             Self::Model(model) => recorded.is_for_ref(model),
         }
     }
@@ -208,7 +208,7 @@ impl CampaignsFake {
         match uuid {
             None => assert!(!started.is_empty(), "Expected a campaign to be started, but none was."),
             Some(uuid) => assert!(
-                started.iter().any(|started| started == uuid),
+                started.iter().any(|started| crate::campaign::same_uuid(started, uuid)),
                 "Expected campaign [{uuid}] to be started."
             ),
         }
@@ -239,7 +239,9 @@ impl CampaignsFake {
                 "Expected a campaign to be cancelled, but none was."
             ),
             Some(uuid) => assert!(
-                cancelled.iter().any(|cancelled| cancelled == uuid),
+                cancelled
+                    .iter()
+                    .any(|cancelled| crate::campaign::same_uuid(cancelled, uuid)),
                 "Expected campaign [{uuid}] to be cancelled."
             ),
         }
@@ -356,6 +358,11 @@ impl CampaignsApi for CampaignsFake {
         self.records().started.push(campaign.uuid.clone());
         campaign.progress.status = CampaignStatus::Processing;
         campaign.started_at = Some(crate::campaign::now());
+        // Nobody to send to: the real start completes it at once.
+        if self.memory.recipients(&campaign.uuid, 0, Some(1)).await?.is_empty() {
+            campaign.progress.status = CampaignStatus::Completed;
+            campaign.ended_at = campaign.started_at;
+        }
         self.memory.save(&campaign).await?;
         Ok(campaign)
     }
