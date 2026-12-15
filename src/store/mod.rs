@@ -52,7 +52,9 @@ pub trait CampaignStore: Send + Sync {
 
     /// Saves the campaign only while its stored status is still `expected`: the atomic
     /// compare-and-set every status transition goes through. `false` when it wasn't written
-    /// (another status, or a campaign the store doesn't hold).
+    /// (another status, or a campaign the store doesn't hold). A campaign whose `batch` is `None`
+    /// keeps the stored batch id: a caller that read before the start recorded the batch must
+    /// never erase it.
     async fn save_if_status(&self, campaign: &Campaign, expected: CampaignStatus) -> Result<bool>;
 
     /// Inserts or updates each recipient under the campaign, keyed by (campaign, uuid): one

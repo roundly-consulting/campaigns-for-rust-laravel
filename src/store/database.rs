@@ -186,23 +186,46 @@ impl CampaignStore for DatabaseCampaignStore {
         let Some(uuid) = uuid_of(&campaign.uuid) else {
             return Ok(false);
         };
-        // One conditional UPDATE: the status check and the write are atomic in the engine.
-        let written = update!(CampaignRecord::not_trashed()
-            .filter(CampaignRecord::uuid.eq(uuid) & CampaignRecord::status.eq(expected)) {
-            subject: campaign.subject.clone(),
-            content: campaign.content.clone(),
-            from_name: campaign.from_name.clone(),
-            from_address: campaign.from_address.clone(),
-            status: campaign.progress.status,
-            sent: count(campaign.progress.sent),
-            failed: count(campaign.progress.failed),
-            pending: count(campaign.progress.pending),
-            total: count(campaign.progress.total),
-            batch: campaign.batch.clone(),
-            started_at: campaign.started_at,
-            ended_at: campaign.ended_at,
-        })
-        .await?;
+        // One conditional UPDATE: the status check and the write are atomic in the engine. A
+        // campaign without a batch id keeps the stored one: a caller that read before the start
+        // recorded it must not erase it (the batch could then never be cancelled).
+        let matching =
+            CampaignRecord::not_trashed().filter(CampaignRecord::uuid.eq(uuid) & CampaignRecord::status.eq(expected));
+        let written = match &campaign.batch {
+            Some(batch) => {
+                update!(matching {
+                    subject: campaign.subject.clone(),
+                    content: campaign.content.clone(),
+                    from_name: campaign.from_name.clone(),
+                    from_address: campaign.from_address.clone(),
+                    status: campaign.progress.status,
+                    sent: count(campaign.progress.sent),
+                    failed: count(campaign.progress.failed),
+                    pending: count(campaign.progress.pending),
+                    total: count(campaign.progress.total),
+                    batch: Some(batch.clone()),
+                    started_at: campaign.started_at,
+                    ended_at: campaign.ended_at,
+                })
+                .await?
+            }
+            None => {
+                update!(matching {
+                    subject: campaign.subject.clone(),
+                    content: campaign.content.clone(),
+                    from_name: campaign.from_name.clone(),
+                    from_address: campaign.from_address.clone(),
+                    status: campaign.progress.status,
+                    sent: count(campaign.progress.sent),
+                    failed: count(campaign.progress.failed),
+                    pending: count(campaign.progress.pending),
+                    total: count(campaign.progress.total),
+                    started_at: campaign.started_at,
+                    ended_at: campaign.ended_at,
+                })
+                .await?
+            }
+        };
         Ok(written == 1)
     }
 

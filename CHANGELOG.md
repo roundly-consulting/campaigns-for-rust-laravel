@@ -42,3 +42,6 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 - A batch that fails to dispatch partway no longer completes the campaign: the batch's `finally`
   skips a cancelled batch and ends only a Processing campaign still on its own batch, so the start
   moves it back to Pending (and a restart under a new batch isn't ended by the old one).
+- `save_if_status` keeps the stored batch id when the campaign in hand has none, in both stores:
+  a cancel that read before the start recorded the batch no longer erases it, so the batch is
+  cancelled too.

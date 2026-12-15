@@ -5,6 +5,7 @@
 mod common;
 
 use std::sync::Arc;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use campaigns_for_rust_laravel::events::{CampaignPrepared, CampaignStarted, RecipientFailed};
@@ -279,6 +280,18 @@ enum Hook {
     FinishOnceTheBatchIsCancelled,
     /// A start moves the campaign to Processing just before a cancel writes.
     StartBeforeTheCancelWrites,
+    /// The next [`STALE_READS`] reads miss the batch id (read before the start recorded it).
+    StaleBatchReads,
+}
+
+/// How many reads still miss the batch id under [`Hook::StaleBatchReads`].
+static STALE_READS: Mutex<usize> = Mutex::new(0);
+
+fn stale_read() -> bool {
+    let mut left = STALE_READS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let stale = *left > 0;
+    *left = left.saturating_sub(1);
+    stale
 }
 
 #[async_trait]
@@ -296,6 +309,14 @@ impl CampaignStore for Hooked {
             finished.ended_at = Some(laravel::now().timestamp());
             self.inner.save_if_status(&finished, CampaignStatus::Processing).await?;
             return self.inner.find(uuid).await;
+        }
+        if let Hook::StaleBatchReads = self.hook
+            && stale_read()
+        {
+            return Ok(found.map(|mut campaign| {
+                campaign.batch = None;
+                campaign
+            }));
         }
         Ok(found)
     }
@@ -377,6 +398,31 @@ fn finishing_on_cancel() -> Application {
 
 fn starting_before_cancel() -> Application {
     hooked(Hook::StartBeforeTheCancelWrites)
+}
+
+fn stale_batch_reads() -> Application {
+    hooked(Hook::StaleBatchReads)
+}
+
+#[laravel::test(app = stale_batch_reads)]
+async fn a_cancel_on_a_stale_read_keeps_and_cancels_the_batch(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let campaign = campaigns()
+        .await?
+        .create("Sale", "Body")
+        .to_all(["a@example.com", "b@example.com"])
+        .dispatch()
+        .await?;
+    assert_eq!(campaign.progress.status, CampaignStatus::Processing);
+    let batch = campaign.batch.clone().expect("a batch");
+    *STALE_READS.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = 2;
+    let cancelled = campaigns().await?.cancel(&campaign.uuid).await?;
+    assert_eq!(cancelled.progress.status, CampaignStatus::Canceled);
+    let stored = DatabaseCampaignStore.find(&campaign.uuid).await?.expect("stored");
+    assert_eq!(stored.batch.as_deref(), Some(batch.as_str()));
+    let id: BatchId = batch.parse().expect("a batch id");
+    assert!(queue::find_batch(id).await?.is_some_and(|batch| batch.is_cancelled()));
+    Ok(())
 }
 
 #[laravel::test(app = finishing_on_cancel)]
@@ -639,7 +685,12 @@ async fn the_actions_never_panic_outside_an_application() {
         .await;
     assert!(prepared.is_err());
     let fake = campaigns_for_rust_laravel::CampaignsFake::new();
-    let prepared = campaigns_for_rust_laravel::CampaignsApi::prepare(&fake, &campaign, Vec::new()).await;
+    let prepared = campaigns_for_rust_laravel::CampaignsApi::prepare(
+        &fake,
+        &campaign,
+        vec![CampaignRecipient::address("Ann", "ann@example.com")],
+    )
+    .await;
     assert!(prepared.is_ok());
     assert!(
         campaigns_for_rust_laravel::CampaignsApi::start(&fake, UUID)

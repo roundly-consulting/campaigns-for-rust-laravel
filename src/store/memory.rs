@@ -109,10 +109,23 @@ impl CampaignStore for InMemoryCampaignStore {
 
     async fn save_if_status(&self, campaign: &Campaign, expected: CampaignStatus) -> Result<bool> {
         Ok(self.with(|state| {
-            if state.find(&campaign.uuid).map(|stored| stored.progress.status) != Some(expected) {
+            let Some((status, batch)) = state
+                .find(&campaign.uuid)
+                .map(|stored| (stored.progress.status, stored.batch.clone()))
+            else {
+                return false;
+            };
+            if status != expected {
                 return false;
             }
-            state.put(campaign);
+            // A campaign without a batch id keeps the stored one (see the trait).
+            if campaign.batch.is_none() && batch.is_some() {
+                let mut kept = campaign.clone();
+                kept.batch = batch;
+                state.put(&kept);
+            } else {
+                state.put(campaign);
+            }
             true
         }))
     }
