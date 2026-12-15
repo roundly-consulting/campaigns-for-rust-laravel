@@ -179,9 +179,24 @@ pub(crate) struct FinishCampaignBatch {
 #[callback(name = "campaigns.finish")]
 impl FinishCampaignBatch {
     async fn finally(self, batch: &Batch) -> laravel::Result<()> {
-        let mut campaign = self.campaign;
-        campaign.batch = Some(batch.id().to_string());
+        // A cancelled batch ends nothing: a cancel already ended the campaign, and a batch that
+        // failed to dispatch left it to the start, which moves it back to Pending.
+        if batch.is_cancelled() {
+            return Ok(());
+        }
+        let id = batch.id().to_string();
         let store = crate::store::resolve().await?;
+        // Only this batch's run ends: a campaign moved on (or restarted under another batch)
+        // meanwhile is left alone.
+        let stored = store.find(&self.campaign.uuid).await?;
+        if stored.as_ref().is_some_and(|stored| {
+            stored.progress.status != crate::status::CampaignStatus::Processing
+                || stored.batch.as_deref().is_some_and(|stored| stored != id)
+        }) {
+            return Ok(());
+        }
+        let mut campaign = self.campaign;
+        campaign.batch = Some(id);
         FinishCampaign::new(store).execute(&campaign).await?;
         Ok(())
     }

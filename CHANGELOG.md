@@ -39,3 +39,6 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 - Keys are read canonically (`"05"` is no integer key, ULIDs stored in lower case, UUIDs compared
   case-insensitively); a trashed contact is no recipient; long failure reasons are cut to fit the
   column; a Processing campaign whose batch already finished ends on the next read.
+- A batch that fails to dispatch partway no longer completes the campaign: the batch's `finally`
+  skips a cancelled batch and ends only a Processing campaign still on its own batch, so the start
+  moves it back to Pending (and a restart under a new batch isn't ended by the old one).
