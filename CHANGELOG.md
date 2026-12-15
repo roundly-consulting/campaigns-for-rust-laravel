@@ -47,3 +47,5 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
   cancelled too.
 - `CampaignsFake`: a started campaign with nobody to send to ends Completed, as the real start
   does, and `assert_started`, `assert_cancelled` and `RecipientMatch::Uuid` match uuids in any case.
+- README: the usage example implements `HasContacts` (the `CampaignOwner` supertrait), and
+  `tests/readme.rs` compiles its impls as written.

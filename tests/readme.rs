@@ -2,15 +2,49 @@
 
 mod common;
 
-use campaigns_for_rust_laravel::{CampaignStatus, campaigns};
+use campaigns_for_rust_laravel::{CampaignStatus, CampaignsServiceProvider, campaigns};
 use laravel::mail::{self, Message};
+use laravel::model::create;
 use laravel::testing::prelude::*;
 
-#[laravel::test(app = common::create_database)]
+/// The README's host model, with the trait impls exactly as the README shows them.
+// The README's import line is copied as written; `campaigns` is used in the test below.
+#[allow(unused_imports)]
+mod host {
+    use laravel::model::model;
+
+    #[model(morph = "user")]
+    pub struct User {
+        pub id: i64,
+        #[default]
+        pub name: String,
+    }
+
+    // README: Usage impls
+    use campaigns_for_rust_laravel::{CampaignOwner, campaigns};
+    use contacts_for_rust_laravel::HasContacts;
+
+    impl HasContacts for User {}
+
+    impl CampaignOwner for User {
+        fn campaign_name(&self) -> Option<String> {
+            Some(self.name.clone())
+        }
+    }
+    // README: end
+}
+
+fn readme_app() -> Application {
+    common::configure_with(CampaignsServiceProvider::new().owner::<host::User>())
+        .with_env("CAMPAIGNS_STORE", "database")
+        .create()
+}
+
+#[laravel::test(app = readme_app)]
 async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
     let _ = &app;
     let mail = mail::fake();
-    let ann = common::user("Ann").await;
+    let ann = create!(host::User { name: "Ann".to_owned() }).await?;
     contacts_for_rust_laravel::HasContacts::add_email(&ann, "ann@example.com", None, true).await?;
 
     // README: Usage

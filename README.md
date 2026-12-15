@@ -54,6 +54,9 @@ Application::configure().with_providers(|providers| {
 
 ```rust
 use campaigns_for_rust_laravel::{CampaignOwner, campaigns};
+use contacts_for_rust_laravel::HasContacts;
+
+impl HasContacts for User {}
 
 impl CampaignOwner for User {
     fn campaign_name(&self) -> Option<String> {
