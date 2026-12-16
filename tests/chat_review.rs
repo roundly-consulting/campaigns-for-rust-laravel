@@ -8,9 +8,10 @@ use campaigns_for_rust_laravel::{CampaignStatus, RecipientMatch, campaigns};
 use laravel::event;
 use laravel::testing::prelude::*;
 
+/// A shared database, not a per-test transaction: MySQL commits the test's `ALTER TABLE` at once,
+/// which ends a wrapping transaction (and its savepoints).
 fn database_queue() -> Application {
-    common::configure()
-        .with_env("CAMPAIGNS_STORE", "database")
+    common::configure_shared("batch_dispatch")
         .with_env("QUEUE_CONNECTION", "database")
         .create()
 }
@@ -30,7 +31,7 @@ async fn hide_the_jobs_table(hidden: bool) -> laravel::Result<()> {
 
 #[laravel::test(app = database_queue)]
 async fn a_batch_that_fails_to_dispatch_leaves_the_campaign_pending(app: Application) -> laravel::Result<()> {
-    let _ = &app;
+    app.command("migrate:fresh --force").await.assert_successful();
     let events = event::fake();
     let campaign = campaigns()
         .await?

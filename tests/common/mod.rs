@@ -75,6 +75,11 @@ pub fn is_sqlite() -> bool {
 /// A real database the tasks share (no per-test transaction): a file on SQLite, a database of
 /// its own on PostgreSQL. Run `migrate:fresh --force` first.
 pub fn create_shared(name: &str) -> Application {
+    configure_shared(name).create()
+}
+
+/// [`create_shared`]'s builder.
+pub fn configure_shared(name: &str) -> ApplicationBuilder {
     let url = if is_sqlite() {
         let path = std::env::temp_dir().join(format!("campaigns-{name}-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&path);
@@ -89,7 +94,6 @@ pub fn create_shared(name: &str) -> Application {
     base(CampaignsServiceProvider::new())
         .with_env("DATABASE_URL", url)
         .with_env("CAMPAIGNS_STORE", "database")
-        .create()
 }
 
 pub fn configure() -> ApplicationBuilder {
