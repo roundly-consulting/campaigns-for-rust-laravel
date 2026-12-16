@@ -3,9 +3,9 @@
 //! existing row keeps its address and gets no model. The key column follows the crate's
 //! `uuid-keys` / `ulid-keys` feature (`CAMPAIGNS_RECIPIENT_KEY_TYPE`).
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .alter("campaign_recipients", |table| {
             table.string("recipient_type").nullable();

@@ -28,7 +28,7 @@ tables.
 
 ## Installation
 
-Requires Rust 1.99 and Laravel Rust 0.2. Campaigns build on
+Requires Rust 1.99 and Laravel Rust 0.3. Campaigns build on
 [contacts-for-rust-laravel](https://github.com/roundly-consulting/contacts-for-rust-laravel) and
 [options-for-rust-laravel](https://github.com/roundly-consulting/options-for-rust-laravel), and
 use your queue's batch tables.

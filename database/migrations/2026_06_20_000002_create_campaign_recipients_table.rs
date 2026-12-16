@@ -1,9 +1,9 @@
 //! The recipients. A recipient uuid is unique within its campaign: the same recipient may be added
 //! to several campaigns, and each keeps its own row and delivery state.
 
-use laravel::db::AnyTransaction;
+use laravel::db::Transaction;
 
-pub async fn migrate(tx: &mut AnyTransaction<'_>) -> laravel::Result<()> {
+pub async fn migrate(tx: &mut Transaction<'_>) -> laravel::Result<()> {
     tx.schema()
         .create("campaign_recipients", |table| {
             table.id();

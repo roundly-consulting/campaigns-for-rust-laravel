@@ -24,6 +24,10 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
   `CampaignRecipientRecord::campaign_with_trashed()`.
 - `async_trait` and the enums `Helpers` trait re-exported at the crate root.
 
+### Changed
+
+- Builds on Laravel Rust 0.3 (`laravel-rust = "0.3"`); migrations take 0.3's `Transaction`.
+
 ### Fixed
 
 - A cancel during `start()` wins: nothing is queued, or the batch already out is cancelled; a cancel
