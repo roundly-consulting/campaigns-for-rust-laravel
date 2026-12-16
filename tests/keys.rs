@@ -68,3 +68,22 @@ async fn a_key_in_another_spelling_is_refused_or_kept_as_php_keeps_it(app: Appli
     }
     Ok(())
 }
+
+#[cfg(feature = "ulid-keys")]
+#[laravel::test(app = common::create_database)]
+async fn ulid_keys_are_stored_lower_case_as_php_stores_them(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let (key, upper) = keys();
+    campaigns()
+        .await?
+        .create("Hi", "Hello")
+        .to_recipient(member("00000000-0000-4000-8000-000000000003", &upper)?)
+        .prepare()
+        .await?;
+    let stored: Vec<String> = laravel::db::table("campaign_recipients")
+        .select(["recipient_id"])
+        .pluck("recipient_id")
+        .await?;
+    assert_eq!(stored, vec![key.to_owned()]);
+    Ok(())
+}

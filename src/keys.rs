@@ -11,9 +11,10 @@ compile_error!("enable one of the `ulid-keys` and `uuid-keys` features, not both
 /// UUID with the `ulid-keys` / `uuid-keys` feature (`CAMPAIGNS_RECIPIENT_KEY_TYPE`).
 #[cfg(not(any(feature = "ulid-keys", feature = "uuid-keys")))]
 pub type RecipientId = i64;
-/// The key of a recipient model (the `ulid-keys` feature).
+/// The key of a recipient model (the `ulid-keys` feature): the toolkit's `LowerUlid`, bound, stored
+/// and printed lower case as PHP's `HasUlids` writes it, read in either case.
 #[cfg(feature = "ulid-keys")]
-pub type RecipientId = laravel::str::Ulid;
+pub type RecipientId = package_toolkit_for_rust_laravel::ulid::LowerUlid;
 /// The key of a recipient model (the `uuid-keys` feature).
 #[cfg(feature = "uuid-keys")]
 pub type RecipientId = laravel::str::Uuid;
@@ -49,21 +50,19 @@ pub fn parse(key: &RefKey) -> Option<RecipientId> {
     }
     #[cfg(feature = "ulid-keys")]
     {
+        // `LowerUlid` reads all upper or all lower case and refuses mixed case.
         match key {
-            RefKey::String(id) if *id == id.to_ascii_uppercase() || *id == id.to_ascii_lowercase() => id
-                .parse::<RecipientId>()
-                .ok()
-                .filter(|ulid| ulid.to_string().eq_ignore_ascii_case(id)),
-            _ => None,
+            RefKey::String(id) => id.parse::<RecipientId>().ok(),
+            RefKey::Int(_) => None,
         }
     }
 }
 
-/// A stored key as text, the way PHP writes it: ULIDs in lower case.
+/// A stored key as text, the way PHP writes it (a `LowerUlid` prints lower case).
 #[must_use]
 #[allow(clippy::trivially_copy_pass_by_ref)] // `Copy` only under the default (integer) build
 pub(crate) fn render(id: &RecipientId) -> String {
-    id.to_string().to_ascii_lowercase()
+    id.to_string()
 }
 
 /// A stored key as the reference key a recipient carries.

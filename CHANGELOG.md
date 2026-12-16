@@ -27,6 +27,8 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 ### Changed
 
 - Builds on Laravel Rust 0.3 (`laravel-rust = "0.3"`); migrations take 0.3's `Transaction`.
+- With `ulid-keys`, `RecipientId` is the toolkit's `LowerUlid`: `recipient_id` is bound and stored lower case, as
+  PHP's `HasUlids` writes it (0.3 binds a plain `Ulid` upper case). A key reads in either case, never mixed.
 
 ### Fixed
 
