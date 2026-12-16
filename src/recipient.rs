@@ -172,15 +172,17 @@ impl CampaignRecipient {
     }
 
     /// The model it stands for, looked up fresh; `None` for an address-only recipient, a
-    /// recipient of another model type and a model that no longer exists. Rust has no runtime
-    /// morph map, so name the type: `recipient.model::<User>().await?`.
+    /// recipient of another model type, and a model that no longer exists or is trashed (the
+    /// PHP twin's `newQuery()->find()` applies the `SoftDeletes` scope, so `M` says what trashed
+    /// is through [`SoftDeletable`](crate::SoftDeletable)). Rust has no runtime morph map, so
+    /// name the type: `recipient.model::<User>().await?`.
     ///
     /// # Errors
     ///
     /// When the lookup fails.
     pub async fn model<M>(&self) -> Result<Option<M>>
     where
-        M: Model + Send + Sync + 'static,
+        M: package_toolkit_for_rust_laravel::database::SoftDeletable + Send + Sync + 'static,
         M::Key: Into<RefKey> + std::str::FromStr,
     {
         let Some(reference) = &self.recipient else {
@@ -199,7 +201,7 @@ impl CampaignRecipient {
         let Ok(key) = text.parse::<M::Key>() else {
             return Ok(None);
         };
-        Ok(package_toolkit_for_rust_laravel::database::query::<M>()
+        Ok(package_toolkit_for_rust_laravel::database::query_without_trashed::<M>()
             .find(key)
             .await?)
     }

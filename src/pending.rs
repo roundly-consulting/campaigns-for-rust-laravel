@@ -161,7 +161,8 @@ impl PendingCampaign {
     }
 
     /// To an owner through its contact of the campaign's kind (primary first); skipped when it
-    /// has none.
+    /// has none, and when the owner is trashed (a host list read with trashed rows, which PHP's
+    /// `SoftDeletes` scope would have hidden).
     ///
     /// # Errors
     ///
@@ -173,6 +174,9 @@ impl PendingCampaign {
         M: CampaignOwner,
         M::Key: Into<RefKey>,
     {
+        if package_toolkit_for_rust_laravel::database::is_trashed(owner) {
+            return Ok(self);
+        }
         let verified_only = self.verified_only().await?;
         let kind = match self.contact_type {
             Some(kind) => kind,

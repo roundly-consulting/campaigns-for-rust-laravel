@@ -107,6 +107,7 @@ async fn a_model_recipient_needs_a_saved_model(app: Application) -> laravel::Res
     let unsaved = common::User {
         id: 0,
         name: "Ghost".to_owned(),
+        deleted_at: None,
         __connection: laravel::model::__Connection::default(),
     };
     assert!(matches!(
@@ -243,6 +244,36 @@ async fn a_contact_is_named_after_its_owner_then_itself(app: Application) -> lar
         .to_contact(&unverified)
         .await?;
     assert_eq!(verified_only.recipients().len(), 0);
+    Ok(())
+}
+
+// B6 / Q25: PHP's `newQuery()->find()` and `$contact->owner` apply the host model's
+// `SoftDeletes` scope, so a trashed host model is no recipient, no model and no name.
+#[laravel::test(app = common::create)]
+async fn a_trashed_host_model_is_no_recipient(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let ann = common::user("Ann").await;
+    let owner = ModelRef::new("user", ann.id);
+    let work = contact(Some(&owner), "email", "ann@example.com", "Work", None, true, true).await?;
+    let ann = common::trash(ann).await;
+
+    let by_owner = campaigns().await?.create("Hi", "Hello").to_owner(&ann).await?;
+    assert_eq!(by_owner.recipients().len(), 0, "a trashed owner is no recipient");
+
+    let by_contact = campaigns().await?.create("Hi", "Hello").to_contact(&work).await?;
+    assert_eq!(
+        by_contact.recipients()[0].name,
+        "Work",
+        "a trashed owner names no recipient"
+    );
+
+    let recipient = CampaignRecipient::new(
+        "00000000-0000-4000-8000-000000000009",
+        "Ann",
+        Some("ann@example.com".to_owned()),
+        Some(owner),
+    )?;
+    assert!(recipient.model::<common::User>().await?.is_none());
     Ok(())
 }
 

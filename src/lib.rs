@@ -60,6 +60,9 @@ pub use manager::CampaignsManager;
 pub use notification::{CampaignNotification, CampaignRoute};
 pub use owner::CampaignOwner;
 pub use package_toolkit_for_rust_laravel::async_trait;
+/// The host-model soft-delete hook every [`CampaignOwner`] and every `recipient.model::<M>()` type
+/// implements (`impl SoftDeletable for User {}`).
+pub use package_toolkit_for_rust_laravel::database::SoftDeletable;
 pub use package_toolkit_for_rust_laravel::reference::{ModelRef, RefKey};
 pub use pending::PendingCampaign;
 pub use provider::CampaignsServiceProvider;

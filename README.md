@@ -53,10 +53,11 @@ Application::configure().with_providers(|providers| {
 ## Usage
 
 ```rust
-use campaigns_for_rust_laravel::{CampaignOwner, campaigns};
+use campaigns_for_rust_laravel::{CampaignOwner, SoftDeletable, campaigns};
 use contacts_for_rust_laravel::HasContacts;
 
 impl HasContacts for User {}
+impl SoftDeletable for User {} // never soft-deleted; else DELETED_AT = Some("deleted_at")
 
 impl CampaignOwner for User {
     fn campaign_name(&self) -> Option<String> {

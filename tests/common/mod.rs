@@ -5,11 +5,12 @@
 
 use std::sync::Arc;
 
-use campaigns_for_rust_laravel::{CampaignOwner, CampaignsApi, CampaignsFake, CampaignsServiceProvider};
+use campaigns_for_rust_laravel::{CampaignOwner, CampaignsApi, CampaignsFake, CampaignsServiceProvider, SoftDeletable};
 use contacts_for_rust_laravel::{ContactsServiceProvider, HasContacts};
 use laravel::foundation::ApplicationBuilder;
 use laravel::model::model;
 use laravel::testing::prelude::*;
+use laravel::time::Timestamp;
 use options_for_rust_laravel::OptionsServiceProvider;
 
 laravel::db::migrations!(fn fixture_migrations = "tests/migrations");
@@ -21,9 +22,14 @@ pub struct User {
     pub id: i64,
     #[default]
     pub name: String,
+    pub deleted_at: Option<Timestamp>,
 }
 
 impl HasContacts for User {}
+
+impl SoftDeletable for User {
+    const DELETED_AT: Option<&'static str> = Some("deleted_at");
+}
 
 impl CampaignOwner for User {
     fn campaign_name(&self) -> Option<String> {
@@ -109,4 +115,14 @@ pub async fn user(name: &str) -> User {
     laravel::model::create!(User { name: name.to_owned() })
         .await
         .unwrap_or_else(|error| panic!("user: {error}"))
+}
+
+/// `user`, soft-deleted.
+pub async fn trash(mut user: User) -> User {
+    laravel::model::update!(user {
+        deleted_at: Some(laravel::now().timestamp())
+    })
+    .await
+    .unwrap_or_else(|error| panic!("trash: {error}"));
+    user
 }
