@@ -4,6 +4,16 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Builds on Laravel Rust 0.4 (`laravel-rust = "0.4"`) and the 0.2 roundly crates (contacts, options,
+  enums, toolkit).
+- **Breaking:** `RecipientId` (the `ulid-keys` feature) is `laravel::str::Ulid` instead of the
+  toolkit's removed `LowerUlid`. Keys still bind, store and print lower case, read all upper or all
+  lower case, and a mixed-case spelling is still refused (`UnsupportedKey`).
+
 ## 0.1.0 - 2026-12-16
 
 ### Added

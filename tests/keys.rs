@@ -87,3 +87,25 @@ async fn ulid_keys_are_stored_lower_case_as_php_stores_them(app: Application) ->
     assert_eq!(stored, vec![key.to_owned()]);
     Ok(())
 }
+
+// One recipient never answers to many spellings: a mixed-case ULID is refused (laravel-rust 0.4's
+// `Ulid` parser would read it).
+#[cfg(feature = "ulid-keys")]
+#[laravel::test(app = common::create_database)]
+async fn a_mixed_case_ulid_key_is_refused(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let result = campaigns()
+        .await?
+        .create("Hi", "Hello")
+        .to_recipient(member(
+            "00000000-0000-4000-8000-000000000004",
+            "01hx5zzkbkactav9wevgemmvrZ",
+        )?)
+        .prepare()
+        .await;
+    assert!(
+        matches!(result, Err(CampaignsError::UnsupportedKey { .. })),
+        "{result:?}"
+    );
+    Ok(())
+}
