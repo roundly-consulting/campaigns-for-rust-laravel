@@ -77,6 +77,9 @@ impl CampaignRecipient {
     /// with a fresh uuid. The address is optional: a job that delivers to the model resolves it
     /// with [`model`](Self::model) and needs none.
     ///
+    /// A trashed model is taken as it is, as the PHP twin's `forModel()` takes it: a job that
+    /// delivers to the address still delivers, and [`model`](Self::model) reads `None`.
+    ///
     /// # Errors
     ///
     /// [`CampaignsError::UnsavedModel`] when the model has no key yet (`0` or blank) or a key

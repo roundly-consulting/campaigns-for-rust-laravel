@@ -121,6 +121,28 @@ async fn a_campaign_where_every_delivery_failed_ends_failed(app: Application) ->
     Ok(())
 }
 
+// As in PHP: `forModel()` takes a trashed model, and the mail job delivers to its address.
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
+#[laravel::test(app = common::create_database)]
+async fn a_trashed_model_recipient_with_an_address_is_delivered(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let _mail = mail::fake();
+    let user = common::trash(common::user("Ann").await).await;
+    let campaign = campaigns()
+        .await?
+        .create("Hi", "Hello")
+        .to_recipient(CampaignRecipient::for_model(
+            &user,
+            "Ann",
+            Some("ann@example.com".to_owned()),
+        )?)
+        .dispatch()
+        .await?;
+    assert_eq!(campaign.progress.status, CampaignStatus::Completed);
+    assert_eq!((campaign.progress.sent, campaign.progress.failed), (1, 0));
+    Ok(())
+}
+
 #[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
 #[laravel::test(app = common::create_database)]
 async fn a_mixed_campaign_completes_and_counts_both(app: Application) -> laravel::Result<()> {

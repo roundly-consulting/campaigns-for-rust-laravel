@@ -277,6 +277,27 @@ async fn a_trashed_host_model_is_no_recipient(app: Application) -> laravel::Resu
     Ok(())
 }
 
+// PHP's `CampaignRecipient::forModel()` only checks the key, so a trashed model passed explicitly
+// is still a recipient (pinned against the PHP twin, 2026-12-18): it is added, and the host's
+// delivery job finds no model (`model()` applies the `SoftDeletes` scope).
+#[cfg(not(any(feature = "uuid-keys", feature = "ulid-keys")))] // an integer-keyed `User`
+#[laravel::test(app = common::create)]
+async fn a_trashed_model_passed_explicitly_is_a_recipient_as_in_php(app: Application) -> laravel::Result<()> {
+    let _ = &app;
+    let ann = common::trash(common::user("Ann").await).await;
+    let recipient = CampaignRecipient::for_model(&ann, "Ann", Some("ann@example.com".to_owned()))?;
+    assert!(recipient.is_for(&ann));
+    assert_eq!(recipient.recipient_type(), Some("user"));
+    assert_eq!(recipient.recipient_id(), Some(&RefKey::Int(ann.id)));
+    assert!(
+        recipient.model::<common::User>().await?.is_none(),
+        "the delivery job finds no model"
+    );
+    let pending = campaigns().await?.create("Hi", "Hello").to_recipient(recipient);
+    assert_eq!(pending.recipients().len(), 1, "the recipient is added");
+    Ok(())
+}
+
 #[test]
 fn a_recipient_needs_an_address_or_a_whole_model() {
     assert!(matches!(
