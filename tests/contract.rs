@@ -5,9 +5,8 @@
 mod common;
 
 use campaigns_for_rust_laravel::{
-    Campaign, CampaignProgress, CampaignRecipient, CampaignStatus, CampaignsError, ModelRef, RefKey,
+    Campaign, CampaignProgress, CampaignRecipient, CampaignStatus, CampaignsError, Helpers as _, ModelRef, RefKey,
 };
-use enums_for_rust_laravel::Helpers as _;
 use laravel::testing::prelude::*;
 use serde_json::{Value, json};
 

@@ -39,8 +39,8 @@ cargo add contacts-for-rust-laravel
 cargo add options-for-rust-laravel
 ```
 
-Your app's `laravel-rust` database driver feature completes the build. For `CampaignStatus::values()`
-and the other enum helpers, `cargo add enums-for-rust-laravel` too.
+Your app's `laravel-rust` database driver feature completes the build. The enum helpers
+(`CampaignStatus::values()` and the rest) need no extra crate: `use campaigns_for_rust_laravel::Helpers;`.
 
 ```rust
 Application::configure().with_providers(|providers| {

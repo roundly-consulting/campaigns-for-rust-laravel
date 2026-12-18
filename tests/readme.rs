@@ -70,3 +70,14 @@ async fn the_readme_example_works(app: Application) -> laravel::Result<()> {
     mail.assert_sent_where::<Message>(|sent| sent.has_to("ann@example.com") && sent.subject() == "Spring sale");
     Ok(())
 }
+
+/// The README's install note: the enum helpers come through campaigns' own re-export, no extra crate.
+#[test]
+fn the_enum_helpers_need_no_extra_crate() {
+    // README: Installation helpers
+    use campaigns_for_rust_laravel::Helpers;
+    // README: end
+    assert_eq!(CampaignStatus::values().len(), 6);
+    assert_eq!(CampaignStatus::try_from_name("Pending"), Some(CampaignStatus::Pending));
+    assert_eq!(CampaignStatus::Canceled.label(), "Canceled");
+}

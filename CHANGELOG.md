@@ -4,6 +4,19 @@ All notable changes to `campaigns-for-rust-laravel` are documented in this file.
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- `CampaignRecipient::for_model` documents that it takes a trashed model, as the PHP twin's
+  `forModel()` does: the shipped jobs still deliver to its address and `model::<M>()` reads `None`.
+  No behaviour change; tests pin it against the PHP behaviour.
+
+### Fixed
+
+- README: the enum helpers (`CampaignStatus::values()` and the rest) come through the crate's own
+  `Helpers` re-export, so the extra `cargo add enums-for-rust-laravel` line is gone.
+
 ## 0.2.0 - 2026-12-17
 
 ### Changed
